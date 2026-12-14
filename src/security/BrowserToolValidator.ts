@@ -156,11 +156,10 @@ export function validateBrowserToolCall(
   rawArgs:
     unknown
 ): BrowserValidationResult {
-  const schema =
-    browserSchemas[
-      toolName as keyof
-        typeof browserSchemas
-    ];
+  // Own properties only: "constructor" or "__proto__" must not reach Object.prototype.
+  const schema = Object.hasOwn(browserSchemas, toolName)
+    ? browserSchemas[toolName as keyof typeof browserSchemas]
+    : undefined;
 
 
   if (

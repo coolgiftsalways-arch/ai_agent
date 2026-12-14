@@ -318,7 +318,10 @@ export function validateNativeToolCall(
   toolName: string,
   rawArgs: unknown
 ): NativeToolValidationResult {
-  const schema = toolSchemas[toolName as keyof typeof toolSchemas];
+  // Own properties only: "constructor" or "__proto__" must not reach Object.prototype.
+  const schema = Object.hasOwn(toolSchemas, toolName)
+    ? toolSchemas[toolName as keyof typeof toolSchemas]
+    : undefined;
 
   if (!schema) {
     return {

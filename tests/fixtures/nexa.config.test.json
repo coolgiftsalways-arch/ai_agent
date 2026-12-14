@@ -1,0 +1,10 @@
+{
+  "ollama": { "host": "http://127.0.0.1:9", "models": { "agent": "test-model" } },
+  "files": {
+    "allowedRoots": ["../.tmp/allowed"],
+    "discoveryRoots": [],
+    "sandboxDir": "../.tmp/allowed/sandbox",
+    "recoveryDir": "../.tmp/recovery"
+  },
+  "memory": { "databasePath": "../.tmp/memory.db" }
+}

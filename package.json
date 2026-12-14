@@ -10,7 +10,12 @@
     "ui": "vite --config vite.config.ts",
     "electron:build": "tsc -p tsconfig.electron.json",
     "electron:start": "npm run electron:build && wait-on http://localhost:5173 && electron .",
-    "desktop": "concurrently -k \"npm run ui\" \"npm run electron:start\""
+    "desktop": "concurrently -k \"npm run ui\" \"npm run electron:start\"",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.electron.json",
+    "smoke": "tsx scripts/smoke-agent.ts",
+    "check:gmail": "tsx scripts/check-gmail.ts"
   },
   "keywords": [
     "ai",
@@ -31,6 +36,7 @@
     "tsx": "^4.23.12",
     "typescript": "^7.0.2",
     "vite": "^8.3.4",
+    "vitest": "^5.1.2",
     "wait-on": "^9.5.1"
   },
   "dependencies": {

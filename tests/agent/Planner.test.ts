@@ -1,0 +1,66 @@
+import { describe, expect, it } from "vitest";
+import { FilesHandler } from "../../src/agent/handlers/files/FilesHandler.js";
+import { looksLikeWrittenToolCall, Planner } from "../../src/agent/Planner.js";
+import type { LLMProvider, LLMRequest, LLMResponse } from "../../src/llm/LLMProvider.js";
+
+/** Returns scripted model responses and records each request. */
+class ScriptedModel implements LLMProvider {
+  readonly name = "scripted";
+  readonly requests: LLMRequest[] = [];
+  constructor(private readonly replies: Array<Partial<LLMResponse["message"]>>) {}
+  async chat(request: LLMRequest): Promise<LLMResponse> {
+    this.requests.push(request);
+    const reply = this.replies.shift() ?? { content: "" };
+    return { model: "test", message: { role: "assistant", content: "", ...reply } };
+  }
+}
+
+const tools = new FilesHandler().definitions;
+const call = (name: string, args: Record<string, unknown>) => ({
+  toolCalls: [{ function: { name, arguments: args } }],
+});
+
+describe("Planner", () => {
+  it("turns a native tool call into a one-step plan", async () => {
+    const model = new ScriptedModel([call("file_read_file", { path: "S:\\a.txt" })]);
+    const decision = await new Planner("test", model).plan({ instruction: "read S:\\a.txt", tools });
+    expect(decision).toMatchObject({ kind: "plan", steps: [{ toolName: "file_read_file", arguments: { path: "S:\\a.txt" } }] });
+    expect(model.requests[0].tools?.map((t) => t.function.name)).toContain("file_read_file");
+  });
+
+  it("retries once, then accepts plain text as a conversational reply", async () => {
+    const model = new ScriptedModel([{ content: "Hello!" }, { content: "<think>hmm</think>Hello there!" }]);
+    const decision = await new Planner("test", model).plan({ instruction: "hi", tools });
+    expect(decision).toEqual({ kind: "response", message: "Hello there!" });
+    expect(model.requests).toHaveLength(2);
+  });
+
+  it("uses a tool call the model makes on the retry", async () => {
+    const model = new ScriptedModel([{ content: "Done! I deleted it." }, call("file_delete_file", { path: "S:\\a.txt" })]);
+    const decision = await new Planner("test", model).plan({ instruction: "delete S:\\a.txt", tools });
+    expect(decision.kind).toBe("plan");
+  });
+
+  it("does not show a tool call written out as text to the user", async () => {
+    const written = '<tool_call>{"name":"file_delete_file","arguments":{"path":"S:\\\\a.txt"}}</tool_call>';
+    const model = new ScriptedModel([{ content: written }, { content: written }, { content: '{"kind":"response","message":"ok"}' }]);
+    const decision = await new Planner("test", model).plan({ instruction: "delete S:\\a.txt", tools });
+    // Falls through to the structured JSON fallback instead of returning the text.
+    expect(model.requests).toHaveLength(3);
+    expect(decision).toEqual({ kind: "response", message: "ok" });
+  });
+
+  it("rejects calls to tools that were not offered", async () => {
+    const model = new ScriptedModel([call("terminal_run", { command: "format C:", cwd: "S:\\" })]);
+    const decision = await new Planner("test", model).plan({ instruction: "x", tools });
+    expect(decision.kind).toBe("error");
+  });
+
+  it("recognizes written tool calls", () => {
+    const registered = new Map(tools.map((tool) => [tool.function.name!, tool]));
+    expect(looksLikeWrittenToolCall('{"name":"x"}', registered)).toBe(true);
+    expect(looksLikeWrittenToolCall("I'll call file_read_file now", registered)).toBe(true);
+    expect(looksLikeWrittenToolCall('"arguments": {}', registered)).toBe(true);
+    expect(looksLikeWrittenToolCall("I can read and write files for you.", registered)).toBe(false);
+  });
+});

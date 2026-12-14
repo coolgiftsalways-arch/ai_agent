@@ -4,7 +4,7 @@ import {
 
 import {
   getGmailAuth,
-} from "../gmail/GmailAuth.js";
+} from "../src/gmail/GmailAuth.js";
 
 
 function getHeader(

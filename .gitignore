@@ -64,3 +64,4 @@ nexa.config.json
 *.bak
 *.backup-*
 *.orig
+tests/.tmp/
