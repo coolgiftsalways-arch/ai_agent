@@ -161,12 +161,20 @@ function loadFromDisk(): NexaConfig {
   } catch (error) {
     throw new Error(`Could not parse ${file}: ${error instanceof Error ? error.message : String(error)}`);
   }
-  // "$schema"/"//" keys are allowed for editor hints and comments.
-  if (json && typeof json === "object" && !Array.isArray(json)) {
-    const { $schema: _schema, "//": _comment, ...rest } = json as Record<string, unknown>;
-    json = rest;
+  return buildConfig(stripComments(json), path.dirname(file));
+}
+
+/** "//" and "$schema" keys are allowed anywhere for comments and editor hints. */
+function stripComments(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripComments);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value)
+        .filter(([key]) => key !== "//" && key !== "$schema")
+        .map(([key, item]) => [key, stripComments(item)]),
+    );
   }
-  return buildConfig(json, path.dirname(file));
+  return value;
 }
 
 let cached: NexaConfig | null = null;

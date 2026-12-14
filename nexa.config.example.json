@@ -4,12 +4,8 @@
     "host": "http://127.0.0.1:11434",
     "timeoutMs": 180000,
     "models": {
-      "agent": "qwen3:8b",
-      "planner": "qwen3:8b",
-      "chat": "my-assistant",
-      "summary": "qwen3:8b",
-      "interpreter": "my-assistant",
-      "confirmation": "qwen3:8b"
+      "//": "One model for every role keeps it loaded in memory. qwen3:14b plans better if you have ~12 GB of VRAM.",
+      "agent": "qwen3:8b"
     }
   },
   "files": {

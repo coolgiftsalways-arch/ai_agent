@@ -102,14 +102,30 @@ const PLANNING_POLICY = [
   "If an identifier or path is genuinely missing, ask a clarification question.",
   "If the user supplied only a name, use a registered discovery tool only when a trusted search root is known.",
   "If a later action requires an unseen tool result, propose only the first step.",
-  "Use the reply control only for conversation that needs no tools.",
+  "For conversation that needs no tools, answer in plain text (or use the reply control).",
   "Make actual native function calls. Never print simulated function calls as text.",
 ].join("\n");
 
 const RETRY_POLICY =
   PLANNING_POLICY +
-  "\nYour last answer did not contain a native tool call. " +
-  "Choose a registered function, clarification, or conversational reply using a real native tool call.";
+  "\nYour last answer did not call a tool. If the request needs a real action or real data, " +
+  "call the registered function now. If it is only conversation, answer in plain text.";
+
+/** Qwen-style models may wrap reasoning in <think> tags even with think=false. */
+function stripThinking(text: string): string {
+  return text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+}
+
+/**
+ * True when a text answer is really an attempted tool call (e.g. "<tool_call>",
+ * a JSON object with "arguments", or a registered tool name), which must be
+ * retried as a native call instead of being shown to the user.
+ */
+export function looksLikeWrittenToolCall(text: string, registered: ReadonlyMap<string, unknown>): boolean {
+  if (/<\/?tool_call>|"arguments"\s*:|^\s*[{[]/.test(text)) return true;
+  const names = [...registered.keys(), CLARIFY_TOOL, REPLY_TOOL];
+  return names.some((name) => new RegExp(`\\b${name}\\b`).test(text));
+}
 
 function isRecord(
   value: unknown
@@ -674,6 +690,15 @@ export class Planner {
             calls,
             registered
           );
+        }
+
+        // No tool call. The first time, retry with a reminder: a small model
+        // may claim "done" without acting. If it still answers in text, that
+        // text is a conversational reply, unless it is a tool call written
+        // out as text instead of made through the API.
+        const text = stripThinking(response.message.content ?? "");
+        if (attempt > 0 && text && !looksLikeWrittenToolCall(text, registered)) {
+          return { kind: "response", message: text };
         }
 
         console.warn(
