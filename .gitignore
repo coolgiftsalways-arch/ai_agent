@@ -51,3 +51,16 @@ models/
 
 config/google-credentials.json
 data/gmail-token.json
+# Build output (regenerate with npm run electron:build / vite build)
+dist-electron/
+dist-ui/
+
+# NEXA runtime data: file backups, sandbox and local config
+.nexa-recovery/
+nexa-sandbox/
+nexa.config.json
+
+# Editor/backup leftovers
+*.bak
+*.backup-*
+*.orig
