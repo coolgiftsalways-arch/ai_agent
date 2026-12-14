@@ -7,6 +7,7 @@ import {
 } from "./PlanValidator.js";
 import { TaskContext } from "./TaskContext.js";
 import type { PlannerDecision } from "./Planner.js";
+import type { ToolRouter } from "./handlers/ToolRegistry.js";
 
 /**
  * NEXA — Central Task Runner
@@ -80,7 +81,8 @@ export class TaskRunner {
   constructor(
     private readonly executor: Executor,
     private readonly context: TaskContext,
-    private readonly availableTools: Tool[]
+    private readonly availableTools: Tool[],
+    private readonly router: ToolRouter
   ) {}
 
   /** Read-only, permission-checked existence query via the registered FileTool. */
@@ -294,7 +296,7 @@ export class TaskRunner {
       };
     }
 
-    const validation = validatePlan(decision, this.availableTools);
+    const validation = validatePlan(decision, this.availableTools, this.router);
     if (!validation.valid) {
       return {
         success: false,

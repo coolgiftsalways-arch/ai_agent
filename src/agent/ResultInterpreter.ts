@@ -1,37 +1,21 @@
-
-
-
-import ollama from "ollama";
 import { getConfig } from "../config.js";
-
-import type {
-  TaskRunResult,
-  StepExecutionResult,
-} from "./TaskRunner.js";
-
-import {
-  formatFileResult,
-} from "./FileResultFormatter.js";
+import type { LLMProvider } from "../llm/LLMProvider.js";
+import { OllamaProvider } from "../llm/OllamaProvider.js";
+import type { StepExecutionResult, TaskRunResult } from "./TaskRunner.js";
 
 /**
- * NEXA - Intelligent Result Interpreter
+ * NEXA - Result Interpreter
  *
- * Converts verified tool results into
- * useful answers to the user's request.
+ * Turns verified tool results into an answer to the user's request.
+ * Handlers render their own results directly (no model call). The model is
+ * used only when a result needs reading (file contents, a web page, an email),
+ * and its answer must quote evidence that really occurs in the tool data;
+ * otherwise the direct rendering is returned.
  *
- * No hardcoded natural-language commands.
- * No filename-specific extraction rules.
- *
- * Important:
- * This module never executes tools.
- * It never changes files.
- * It never grants permissions.
+ * This module never executes tools, changes files or grants permissions.
  */
 
-export type InterpretationMode =
-  | "auto"
-  | "direct"
-  | "interpret";
+export type InterpretationMode = "auto" | "direct" | "interpret";
 
 export type InterpretationInput = {
   userRequest: string;
@@ -39,12 +23,17 @@ export type InterpretationInput = {
   mode?: InterpretationMode;
 };
 
+export type ResultPresentation = {
+  /** Handler-specific rendering; return null to use the generic one. */
+  format?: (result: StepExecutionResult) => string | null;
+  /** Tools whose results the model should read in "auto" mode. */
+  needsInterpretation?: (toolName: string) => boolean;
+};
+
 type AIInterpretation = {
   answer: string;
   evidence: string;
 };
-
-
 
 const MAX_EVIDENCE_CHARS = 12000;
 const MAX_ANSWER_CHARS = 4000;
@@ -55,7 +44,6 @@ const MAX_ANSWER_CHARS = 4000;
  * These do not encode user phrases,
  * filenames, actions or command patterns.
  */
-
 const INTERPRETER_INSTRUCTIONS = `
 You are NEXA's tool-result answer interpreter.
 
@@ -92,137 +80,70 @@ IMPORTANT EVIDENCE REQUIREMENTS:
 Return JSON only.
 `;
 
-
-/**
- * Safely check plain JavaScript objects.
- */
-function isRecord(
-  value: unknown
-): value is Record<string, unknown> {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    !Array.isArray(value)
-  );
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/**
- * Convert tool data into displayable text.
- */
-function stringifyData(
-  value: unknown
-): string {
-  if (typeof value === "string") {
-    return value;
-  }
-
-  if (value === undefined || value === null) {
-    return "";
-  }
-
+function stringifyData(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value === undefined || value === null) return "";
   try {
-    return JSON.stringify(
-      value,
-      null,
-      2
-    ) ?? "";
+    return JSON.stringify(value, null, 2) ?? "";
   } catch {
     return "";
   }
 }
 
-/**
- * Render verified results without AI.
- *
- * Used for fast direct answers and
- * as a fallback if interpretation fails.
- */
-function renderDirect(
-  results: StepExecutionResult[]
-): string {
-  const sections: string[] = [];
+/** Render verified results without a model call. */
+function renderDirect(results: StepExecutionResult[], presentation: ResultPresentation): string {
+  return results
+    .map((result) => {
+      if (!result.success) return `${result.toolName}: ${result.message}`;
+      const formatted = presentation.format?.(result);
+      if (formatted) return formatted;
+      const data = stringifyData(result.data);
+      return data ? `${result.message}\n\n${data}` : result.message;
+    })
+    .join("\n\n");
+}
 
-  for (const result of results) {
-    if (!result.success) {
-      sections.push(
-        `${result.toolName}: ${result.message}`
-      );
-
-      continue;
-    }
-
-    if (result.toolName.startsWith("file_")) {
-      sections.push(
-        formatFileResult(
-          result.toolName,
-          {
-            success: result.success,
-            message: result.message,
-            data: result.data,
-          }
-        )
-      );
-
-      continue;
-    }
-
-    const data = stringifyData(result.data);
-
-    sections.push(
-      data
-        ? `${result.message}\n\n${data}`
-        : result.message
-    );
+/** Shorten long strings inside tool data so the evidence fits the model's context. */
+function shorten(value: unknown, limit: number): unknown {
+  if (typeof value === "string") {
+    return value.length > limit ? `${value.slice(0, limit)}…[truncated]` : value;
   }
-
-  return sections.join("\n\n");
+  if (Array.isArray(value)) return value.map((item) => shorten(item, limit));
+  if (isRecord(value)) {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, shorten(item, limit)]));
+  }
+  return value;
 }
 
 /**
- * Construct a minimal evidence package
- * from actual successful tool results.
+ * Build the evidence package from successful tool results. Long text is
+ * shortened rather than dropped; the evidence check below still requires the
+ * quoted excerpt to occur in the original, untruncated data.
  */
-function buildEvidence(
-  results: StepExecutionResult[]
-): string | null {
-  const evidence = results.map(
-    (result) => ({
-      stepId: result.stepId,
-      toolName: result.toolName,
-      success: result.success,
-      message: result.message,
-      data: result.data,
-    })
-  );
-
-  try {
-    const serialized = JSON.stringify(evidence);
-
-    if (
-      !serialized ||
-      serialized.length > MAX_EVIDENCE_CHARS
-    ) {
+function buildEvidence(results: StepExecutionResult[]): string | null {
+  const evidence = results.map((result) => ({
+    stepId: result.stepId,
+    toolName: result.toolName,
+    success: result.success,
+    message: result.message,
+    data: result.data,
+  }));
+  for (const limit of [Infinity, 4000, 2000, 1000, 400]) {
+    try {
+      const serialized = JSON.stringify(limit === Infinity ? evidence : shorten(evidence, limit));
+      if (serialized && serialized.length <= MAX_EVIDENCE_CHARS) return serialized;
+    } catch {
       return null;
     }
-
-    return serialized;
-  } catch {
-    return null;
   }
+  return null;
 }
 
-/**
- * Check whether the AI's supporting
- * quotation actually occurs in the
- * original tool output.
- *
- * This is a generic grounding check,
- * not a filename-specific rule.
- */
-
-function normalizeEvidenceText(
-  value: string
-): string {
+function normalizeEvidenceText(value: string): string {
   return value
     .normalize("NFKC")
     .replace(/[\u201C\u201D]/g, '"')
@@ -233,39 +154,27 @@ function normalizeEvidenceText(
     .trim();
 }
 
-function evidenceExists(
-  quote: string,
-  results: StepExecutionResult[]
-): boolean {
+function evidenceExists(quote: string, results: StepExecutionResult[]): boolean {
   const candidate = quote.trim();
 
-  if (
-    candidate.length < 2 ||
-    candidate.length > 1000
-  ) {
+  if (candidate.length < 2 || candidate.length > 1000) {
     return false;
   }
 
-  const normalizedCandidate =
-    normalizeEvidenceText(candidate);
+  const normalizedCandidate = normalizeEvidenceText(candidate);
 
   for (const result of results) {
     if (!result.success) {
       continue;
     }
 
-    const sources: string[] = [
-      result.message,
-      stringifyData(result.data),
-    ];
+    const sources: string[] = [result.message, stringifyData(result.data)];
 
     // The model may quote compact JSON
     // while the file contains formatted JSON.
     if (result.data !== undefined) {
       try {
-        sources.push(
-          JSON.stringify(result.data) ?? ""
-        );
+        sources.push(JSON.stringify(result.data) ?? "");
       } catch {
         // Ignore unserializable data.
       }
@@ -284,10 +193,7 @@ function evidenceExists(
         return true;
       }
 
-      if (
-        normalizeEvidenceText(source)
-          .includes(normalizedCandidate)
-      ) {
+      if (normalizeEvidenceText(source).includes(normalizedCandidate)) {
         return true;
       }
     }
@@ -296,36 +202,25 @@ function evidenceExists(
   return false;
 }
 
-
 /**
  * Parse the model's structured answer.
  */
-function parseAIAnswer(
-  response: string
-): AIInterpretation | null {
+function parseAIAnswer(response: string): AIInterpretation | null {
   try {
-    const parsed: unknown =
-      JSON.parse(response);
+    const parsed: unknown = JSON.parse(response);
 
     if (!isRecord(parsed)) {
       return null;
     }
 
-    if (
-      typeof parsed.answer !== "string" ||
-      typeof parsed.evidence !== "string"
-    ) {
+    if (typeof parsed.answer !== "string" || typeof parsed.evidence !== "string") {
       return null;
     }
 
     const answer = parsed.answer.trim();
     const evidence = parsed.evidence.trim();
 
-    if (
-      !answer ||
-      !evidence ||
-      answer.length > MAX_ANSWER_CHARS
-    ) {
+    if (!answer || !evidence || answer.length > MAX_ANSWER_CHARS) {
       return null;
     }
 
@@ -343,231 +238,85 @@ function parseAIAnswer(
  */
 export class ResultInterpreter {
   constructor(
-    private readonly model: string =
-      getConfig().ollama.models.interpreter
+    private readonly model: string = getConfig().ollama.models.interpreter,
+    private readonly provider: LLMProvider = new OllamaProvider(),
   ) {}
 
-  async interpret(
-    input: InterpretationInput
-  ): Promise<string> {
-    const {
-      userRequest,
-      run,
-      mode = "auto",
-    } = input;
+  async interpret(input: InterpretationInput, presentation: ResultPresentation = {}): Promise<string> {
+    const { userRequest, run, mode = "auto" } = input;
 
-    /**
-     * Never interpret a failed execution
-     * as a successful operation.
-     */
+    // Never present a failed execution as a success.
     if (!run.success) {
       const completed = run.results
         .filter((result) => result.success)
-        .map(
-          (result) =>
-            `${result.toolName}: ${result.message}`
-        );
-
-      return [
-        completed.length
-          ? "Completed before failure:\n" +
-            completed.join("\n")
-          : "",
-        `Task failed: ${run.message}`,
-      ]
+        .map((result) => presentation.format?.(result) ?? `${result.toolName}: ${result.message}`);
+      return [completed.length ? "Completed before failure:\n" + completed.join("\n") : "", `Task failed: ${run.message}`]
         .filter(Boolean)
         .join("\n\n");
     }
 
-    if (run.results.length === 0) {
-      return (
-        "No verified tool results are available " +
-        "for this request."
-      );
-    }
-
     const results = run.results;
+    if (results.length === 0) return "No verified tool results are available for this request.";
 
-    if (
-      results.some(
-        (result) => !result.success
-      )
-    ) {
-      return renderDirect(results);
-    }
+    const directAnswer = renderDirect(results, presentation);
+    if (mode === "direct" || results.some((result) => !result.success)) return directAnswer;
 
-    const directAnswer =
-      renderDirect(results);
-
-    /**
-     * The caller may request direct output.
-     *
-     * For straightforward filesystem
-     * results, direct rendering is faster
-     * and avoids another AI inference.
-     */
-    if (mode === "direct") {
-      return directAnswer;
-    }
-
-    /**
-     * Automatic mode:
-     *
-     * Interpret file contents with AI.
-     * Return basic tool confirmations and
-     * directory listings directly.
-     *
-     * This uses tool result types,
-     * NOT user sentence matching.
-     */
+    const needsModel =
+      presentation.needsInterpretation ?? ((toolName: string) => toolName === "file_read_file");
     const requiresInterpretation =
-      mode === "interpret" ||
-      (
-        mode === "auto" &&
-        results.some(
-          (result) =>
-            result.toolName === "file_read_file"
-        )
-      );
+      mode === "interpret" || results.some((result) => needsModel(result.toolName));
+    const instruction = userRequest.trim();
+    if (!requiresInterpretation || !instruction) return directAnswer;
 
-    if (!requiresInterpretation) {
-      return directAnswer;
-    }
-
-    const instruction =
-      userRequest.trim();
-
-    if (!instruction) {
-      return directAnswer;
-    }
-
-    const evidence =
-      buildEvidence(results);
-
-    /**
-     * Do not feed incomplete evidence
-     * to the model and then present the
-     * resulting answer as fully verified.
-     */
+    const evidence = buildEvidence(results);
     if (!evidence) {
-      console.warn(
-        "[ResultInterpreter] Evidence is too large or invalid."
-      );
-
+      console.warn("[ResultInterpreter] Evidence is too large or invalid.");
       return directAnswer;
     }
 
-    const started = performance.now();
-
-    console.log(
-      `[ResultInterpreter] Model: ${this.model}`
-    );
-
+    console.log(`[ResultInterpreter] Model: ${this.model}`);
     try {
-      const response = await ollama.chat({
+      const response = await this.provider.chat({
+        mode: "summary",
         model: this.model,
-
         messages: [
-          {
-            role: "system",
-            content:
-              INTERPRETER_INSTRUCTIONS,
-          },
+          { role: "system", content: INTERPRETER_INSTRUCTIONS },
           {
             role: "user",
-            content: JSON.stringify({
-              request: instruction,
-              verifiedResults:
-                JSON.parse(evidence),
-            }),
+            content: JSON.stringify({ request: instruction, verifiedResults: JSON.parse(evidence) }),
           },
         ],
-
-        format: "json",
-        stream: false,
-        think: false,
-
-        keep_alive: "20m",
-
         options: {
+          responseFormat: "json",
           temperature: 0,
-          num_ctx: 8192,
-          num_predict: 512,
+          contextWindow: 8192,
+          maxOutputTokens: 512,
+          keepAlive: "20m",
+          think: false,
         },
       });
 
-      if (
-        response.done_reason === "length"
-      ) {
-        console.warn(
-          "[ResultInterpreter] Model output truncated."
-        );
-
+      if (response.finishReason === "length") {
+        console.warn("[ResultInterpreter] Model output truncated.");
         return directAnswer;
       }
-
-      const interpretation =
-        parseAIAnswer(
-          response.message.content
-        );
-
+      const interpretation = parseAIAnswer(response.message.content);
       if (!interpretation) {
-        console.warn(
-          "[ResultInterpreter] Invalid AI response."
-        );
-
+        console.warn("[ResultInterpreter] Invalid AI response.");
         return directAnswer;
       }
-
-      /**
-       * Require a supporting excerpt from
-       * an actual successful tool result.
-       */
-      if (
-  !evidenceExists(
-    interpretation.evidence,
-    results
-  )
-) {
-  console.warn(
-    "[ResultInterpreter] Unsupported evidence."
-  );
-
-  if (process.env.NEXA_DEBUG_EVIDENCE === "1") {
-    console.warn(
-      "[ResultInterpreter] Model evidence:",
-      JSON.stringify(interpretation.evidence)
-    );
-  }
-
-  return directAnswer;
-}
-
-      console.log(
-        "[ResultInterpreter] Answer grounded in tool results."
-      );
-
+      // The answer must quote something that really is in a tool result.
+      if (!evidenceExists(interpretation.evidence, results)) {
+        console.warn("[ResultInterpreter] Unsupported evidence.");
+        if (process.env.NEXA_DEBUG_EVIDENCE === "1") {
+          console.warn("[ResultInterpreter] Model evidence:", JSON.stringify(interpretation.evidence));
+        }
+        return directAnswer;
+      }
       return interpretation.answer;
     } catch (error) {
-      console.error(
-        "[ResultInterpreter] Failed:",
-        error
-      );
-
-      /**
-       * A model failure should never
-       * fabricate an answer.
-       *
-       * Use the verified direct result.
-       */
+      console.warn("[ResultInterpreter] Interpretation failed:", error);
       return directAnswer;
-    } finally {
-      console.log(
-        `[ResultInterpreter] Finished in ${(
-          (performance.now() - started) /
-          1000
-        ).toFixed(2)}s`
-      );
     }
   }
 }

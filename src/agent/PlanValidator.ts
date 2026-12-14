@@ -10,10 +10,7 @@ import type {
   AgentToolRequest,
 } from "./Executor.js";
 
-import {
-  validateAgentToolCall,
-  mapAgentToolCall,
-} from "../tools/AgentToolRouter.js";
+import type { ToolRouter } from "./handlers/ToolRegistry.js";
 
 /**
  * NEXA — Central AI Plan Validator
@@ -227,7 +224,8 @@ function validateFileArguments(
  */
 export function validatePlan(
   decision: PlannerDecision,
-  availableTools: Tool[]
+  availableTools: Tool[],
+  router: ToolRouter
 ): PlanValidationResult {
   if (decision.kind !== "plan") {
     return reject("The AI decision does not contain an executable plan.");
@@ -256,7 +254,7 @@ export function validatePlan(
       return reject(`Invalid arguments for ${step.toolName}.`);
     }
 
-    const validation = validateAgentToolCall(step.toolName, step.arguments);
+    const validation = router.validate(step.toolName, step.arguments);
     if (!validation.success) {
       return reject(`Step ${step.id} rejected: ${validation.message}`);
     }
@@ -266,7 +264,7 @@ export function validatePlan(
     const fileError = validateFileArguments(step.toolName, args);
     if (fileError) return reject(`Step ${step.id} rejected: ${fileError}`);
 
-    const request = mapAgentToolCall(step.toolName, args);
+    const request = router.toRequest(step.toolName, args);
     if (!request ||
         typeof request.tool !== "string" ||
         typeof request.action !== "string" ||
