@@ -1,5 +1,6 @@
 import React, {
   useEffect,
+  useRef,
   useState,
 } from "react";
 
@@ -38,6 +39,23 @@ function App() {
     loading,
     setLoading,
   ] = useState(false);
+
+
+  const chatRef =
+    useRef<HTMLElement>(null);
+
+
+  // Keep the newest message (and the "thinking" row) above the composer.
+  useEffect(() => {
+    const chat = chatRef.current;
+
+    if (chat) {
+      chat.scrollTo({
+        top: chat.scrollHeight,
+        behavior: "smooth",
+      });
+    }
+  }, [messages, loading]);
 
 
   const [
@@ -228,7 +246,10 @@ function App() {
       </header>
 
 
-      <section className="chat">
+      <section
+        className="chat"
+        ref={chatRef}
+      >
         {messages.length ===
         0 ? (
           <div className="welcome">

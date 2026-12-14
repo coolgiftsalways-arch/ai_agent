@@ -1,0 +1,154 @@
+# NEXA — a local AI agent for your Windows PC
+
+NEXA is a desktop assistant that runs entirely on your own computer. You type what you want in plain English; a local model ([Qwen3](https://ollama.com/library/qwen3) through [Ollama](https://ollama.com)) decides which tools to use, and NEXA carries out the steps:
+
+- **Files**: create, read, write, edit, search, copy, move, rename and delete files and folders, with backups you can restore.
+- **Gmail**: list, search and read your email, summarize it, and send mail after you approve it.
+- **Browser**: open pages in a real Chromium window, read them and click, type and navigate.
+- **Terminal**: run development commands such as `npm test` or `git status` in your project folders.
+- **Memory**: remember things you ask it to keep.
+
+Nothing leaves your machine except the Gmail and web requests you ask for. Every change outside the sandbox folder, every email and every terminal command waits for your approval.
+
+![NEXA answering questions about a file, creating a file in the sandbox and renaming a file after approval](docs/screenshot.png)
+
+<sub>Real answers from `qwen3:8b`. The rename asked for approval first:</sub>
+
+<img src="docs/approval.png" alt="Approval prompt for renaming a file" width="560">
+
+## How it works
+
+```
+ you ──▶ Planner ──▶ PlanValidator ──▶ handler review ──▶ TaskRunner ──▶ ResultInterpreter ──▶ answer
+          │               │                  │                 │                 │
+   model picks tools   arguments,      did the path or     Executor →       handlers format
+   (native tool        paths, step     address come from   PermissionManager  results; the model
+   calling)            order           you or a tool?      → tool             only reads content
+```
+
+1. **Plan.** The model sees every tool's schema and picks tools itself with native tool calling. There are no keyword rules deciding what you meant.
+2. **Validate.** Every argument is checked (`src/security`): Windows path rules, no `..`, UNC or device paths, valid email headers, size limits.
+3. **Review.** The handler that owns the tool checks where values came from. A path you never typed and no tool returned needs your confirmation. An email address you never typed is refused.
+4. **Execute.** Steps run in order. `PermissionManager` asks before changes, file actions are checked before and after they run, and overwritten or deleted files are backed up to `.nexa-recovery`.
+5. **Interpret.** Results are formatted directly, or the model answers your question from them. It must quote text that really is in the result, or you get the raw result instead.
+
+After read-only steps (search, list, read, open a page) the model sees the results and can take the next step, so "find budget.xlsx and tell me what's in it" works. A step that changes something ends the turn, so nothing is ever repeated by accident.
+
+Each area is a **handler** in `src/agent/handlers/<area>/` that owns its tool schemas, its executable tool, its checks and its result formatting. `src/agent/Agent.ts` is just the loop.
+
+## Requirements
+
+- Windows 10 or 11. File paths are Windows paths; the terminal policy also works on macOS and Linux.
+- [Node.js](https://nodejs.org) 22.13 or newer (the memory database uses `node:sqlite`).
+- [Ollama](https://ollama.com/download) and about 6 GB of free VRAM for `qwen3:8b`. Without a GPU it works, but slowly (30–60 s per step).
+- Optional: a Google Cloud OAuth client for Gmail.
+
+## Setup
+
+1. **Install dependencies and the browser.**
+
+   ```bash
+   npm install
+   ```
+
+   ```bash
+   npx playwright install chromium
+   ```
+
+2. **Download the model.** `qwen3:14b` plans better if you have about 12 GB of VRAM.
+
+   ```bash
+   ollama pull qwen3:8b
+   ```
+
+3. **Create your config.** Copy the example, then edit the folders NEXA may use:
+
+   ```bash
+   copy nexa.config.example.json nexa.config.json
+   ```
+
+   | Setting | Meaning |
+   | --- | --- |
+   | `files.allowedRoots` | Folders the file and terminal tools may touch at all. |
+   | `files.discoveryRoots` | Where to search when you name a file without a path. |
+   | `files.sandboxDir` | Scratch folder: changes here run without asking. |
+   | `files.recoveryDir` | Where backups go before files are overwritten or deleted. |
+   | `ollama.host`, `ollama.models` | Ollama address and the model for each role (`agent` sets them all). |
+   | `gmail.credentialsPath`, `gmail.tokenPath` | OAuth client file and where the login token is saved. |
+
+   `OLLAMA_HOST` and `OLLAMA_*_MODEL` environment variables override the file, and `NEXA_CONFIG` points to a different config file.
+
+4. **(Optional) Connect Gmail.** In Google Cloud Console, enable the Gmail API, create an OAuth client of type *Desktop app*, download its JSON to `config/google-credentials.json`, then sign in once:
+
+   ```bash
+   npm run check:gmail
+   ```
+
+   NEXA asks for read and send access. The token is saved to `data/gmail-token.json`; both files are git-ignored.
+
+5. **Run it.** The desktop app:
+
+   ```bash
+   npm run desktop
+   ```
+
+   or the terminal version:
+
+   ```bash
+   npm run dev
+   ```
+
+## What asks for approval
+
+| Action | Asks? |
+| --- | --- |
+| Reading, listing and searching files; reading email; browsing | No |
+| Creating files and folders | No |
+| Changing, moving, copying or deleting files **inside `sandboxDir`** | No |
+| Changing, moving, copying or deleting files anywhere else | Yes, with the exact paths |
+| Restoring a backup | Yes |
+| Sending email | Yes, with the full message |
+| Any terminal command | Yes |
+
+The sandbox check follows symlinks and junctions, so a link inside the sandbox that points elsewhere still asks.
+
+**Terminal commands** must also pass an allowlist (`src/security/TerminalPolicy.ts`). Only `node`/`tsx` running a script, `npm`/`pnpm`/`yarn` install, test and `package.json` scripts, a fixed set of `npx` tools, `tsc`, and non-destructive `git` subcommands are allowed. Shell syntax such as `&&`, pipes, redirection, variables and wildcards is refused, and every path must stay inside `allowedRoots`.
+
+## Development
+
+```bash
+npm test
+```
+
+```bash
+npm run typecheck
+```
+
+The tests (vitest) never touch Ollama, Gmail or your disk: they use a scripted planner and an in-memory filesystem. To try the real agent against your local model, still without touching your disk or Gmail:
+
+```bash
+npm run smoke
+```
+
+### Project layout
+
+```
+src/
+  agent/
+    Agent.ts              the loop: plan → validate → review → execute → interpret
+    Planner.ts            asks the model; native tool calling
+    PlanValidator.ts      checks every step before anything runs
+    TaskRunner.ts         runs steps through Executor, verifies file results
+    ResultInterpreter.ts  turns results into an answer, grounded in the data
+    handlers/             files/, gmail/, browser/, terminal/, memory/
+  security/               argument validators, PermissionManager, TerminalPolicy
+  tools/                  FileTool, GmailTool, BrowserTool, TerminalTool, MemoryTool
+  electron/, ui/          desktop app (Electron + React)
+  config.ts               loads nexa.config.json
+tests/                    vitest suites
+scripts/                  smoke test and Gmail sign-in check
+```
+
+### Adding a new area
+
+Create a handler that implements `ToolHandler` (`src/agent/handlers/ToolHandler.ts`): its tool schemas, a `createTools()` that returns the executable tool, a `validate()` for arguments, and optionally `review()`, `observe()` and `format()`. Add it to `createDefaultHandlers()` in `src/agent/handlers/index.ts`. Nothing in `Agent.ts` needs to change.
