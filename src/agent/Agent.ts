@@ -1,4 +1,5 @@
 import type { Message } from "ollama";
+import { getConfig } from "../config.js";
 import { MemoryManager } from "../memory/MemoryManager.js";
 import { askForApproval } from "../security/ConsoleApproval.js";
 import { PermissionManager } from "../security/PermissionManager.js";
@@ -38,6 +39,8 @@ export type AgentOptions = {
   confirmation?: PendingConfirmation;
   /** Planning rounds per message (each round may run several steps). */
   maxRounds?: number;
+  /** File changes inside this folder need no approval. Defaults to the config's sandboxDir. */
+  sandboxDir?: string;
 };
 
 const DEFAULT_MAX_ROUNDS = 4;
@@ -64,7 +67,8 @@ export class Agent {
   constructor(approvalFunction: ApprovalFunction = askForApproval, options: AgentOptions = {}) {
     const memory = options.memory ?? new MemoryManager();
     this.memory = memory;
-    this.executor = new Executor(new PermissionManager(approvalFunction));
+    const sandboxDir = options.sandboxDir ?? getConfig().files.sandboxDir;
+    this.executor = new Executor(new PermissionManager(approvalFunction, { sandboxDir }));
     this.registry = new ToolRegistry(options.handlers ?? createDefaultHandlers(memory as MemoryManager));
     this.registry.registerTools(this.executor);
     this.planner = options.planner ?? new Planner();

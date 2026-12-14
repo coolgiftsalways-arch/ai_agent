@@ -5,6 +5,9 @@
  * validated and mapped. This module does not interpret natural language.
  */
 
+import { realpathSync } from "node:fs";
+import nodePath from "node:path";
+
 export type PermissionLevel = "safe" | "confirm" | "blocked";
 
 type ApprovalFunction = (message: string) => Promise<boolean>;
@@ -30,6 +33,31 @@ const REQUIRE_CONFIRM = new Set<string>([
   "whatsapp.send",
 ]);
 
+/**
+ * File changes that may run without a prompt when every path involved is
+ * inside the sandbox folder. Restores (recovery IDs, not paths), email,
+ * terminal commands and memory changes always ask.
+ */
+const SANDBOX_FREE = new Set<string>([
+  "file.createFile",
+  "file.createFolder",
+  "file.writeFile",
+  "file.editFile",
+  "file.renameFile",
+  "file.moveFile",
+  "file.copyFile",
+  "file.copyFolder",
+  "file.deleteFile",
+  "file.deleteFolder",
+]);
+
+const PATH_PARAMETERS = ["path", "oldPath", "newPath"] as const;
+
+export type PermissionOptions = {
+  /** Folder whose contents may be changed without asking. */
+  sandboxDir?: string;
+};
+
 function printable(value: unknown): string {
   return typeof value === "string" ? value : String(value ?? "");
 }
@@ -43,6 +71,7 @@ function excerpt(value: unknown, limit = 240): string {
 
 export class PermissionManager {
   private readonly approvalFunction?: ApprovalFunction;
+  private readonly sandboxDir?: string;
 
   private permissions: Record<string, PermissionLevel> = {
     // File: non-destructive reads and creations.
@@ -79,8 +108,47 @@ export class PermissionManager {
     "whatsapp.send": "confirm",
   };
 
-  constructor(approvalFunction?: ApprovalFunction) {
+  constructor(approvalFunction?: ApprovalFunction, options: PermissionOptions = {}) {
     this.approvalFunction = approvalFunction;
+    this.sandboxDir = options.sandboxDir;
+  }
+
+  /**
+   * True when every path is strictly inside the sandbox, after following
+   * symlinks/junctions: a link inside the sandbox that points elsewhere
+   * does not count as inside.
+   */
+  private insideSandbox(parameters?: Record<string, unknown>): boolean {
+    if (!this.sandboxDir || !parameters) return false;
+    const windows = process.platform === "win32" || /^[a-zA-Z]:[\\/]/.test(this.sandboxDir);
+    const p = windows ? nodePath.win32 : nodePath.posix;
+    const fold = (value: string) => (windows ? value.toLowerCase() : value);
+
+    // Resolve the deepest part of the path that exists, then re-append the rest.
+    const real = (target: string): string => {
+      const rest: string[] = [];
+      let current = p.resolve(target);
+      for (;;) {
+        try {
+          return p.join(realpathSync.native(current), ...rest.reverse());
+        } catch {
+          const parent = p.dirname(current);
+          if (parent === current) return p.resolve(target);
+          rest.push(p.basename(current));
+          current = parent;
+        }
+      }
+    };
+
+    const sandbox = fold(real(this.sandboxDir));
+    const paths = PATH_PARAMETERS.map((key) => parameters[key]).filter((value) => value !== undefined);
+    if (paths.length === 0) return false;
+    return paths.every((value) => {
+      if (typeof value !== "string" || !value.trim()) return false;
+      const relative = p.relative(sandbox, fold(real(value)));
+      // The sandbox folder itself is not "inside" it.
+      return relative !== "" && !relative.startsWith("..") && !p.isAbsolute(relative);
+    });
   }
 
   private buildApprovalMessage(
@@ -165,13 +233,20 @@ export class PermissionManager {
     parameters?: Record<string, unknown>
   ): Promise<boolean> {
     const permissionKey = `${tool}.${action}`;
-    const configuredLevel = this.permissions[permissionKey] ?? "confirm";
+    const configuredLevel = Object.hasOwn(this.permissions, permissionKey)
+      ? this.permissions[permissionKey]
+      : "confirm";
     const level: PermissionLevel =
       configuredLevel === "safe" && REQUIRE_CONFIRM.has(permissionKey)
         ? "confirm"
         : configuredLevel;
 
     if (level === "safe") return true;
+
+    if (level === "confirm" && SANDBOX_FREE.has(permissionKey) && this.insideSandbox(parameters)) {
+      console.log(`Sandbox: ${permissionKey} runs without approval.`);
+      return true;
+    }
 
     if (level === "blocked") {
       console.log(`Blocked: ${permissionKey}`);

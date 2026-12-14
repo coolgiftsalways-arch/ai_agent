@@ -89,6 +89,7 @@ function setup(decisions: PlannerDecision[], options: { approve?: boolean; reply
       ],
       memory: { remember: (type, content) => void remembered.push(`${type}: ${content}`), getContextForPrompt: () => "" },
       confirmation: new PendingConfirmation(classify),
+      sandboxDir: "S:\\nexa-sandbox",
     },
   );
   return { agent, files, gmail, planner, approvals, remembered, classify };
@@ -211,6 +212,20 @@ describe("Agent loop", () => {
       expect(approvals).toHaveLength(1);
       expect(answer).toMatch(/Permission denied/);
       expect(files.files.get("s:\\projects\\notes.txt")?.content).toBe("Deadline: 20 December");
+    });
+
+    it("changes inside the sandbox need no approval", async () => {
+      const { agent, files, approvals } = setup([
+        plan(["file_create_file", { path: "S:\\nexa-sandbox\\draft.txt", content: "v1" }]),
+        plan(["file_write_file", { path: "S:\\nexa-sandbox\\draft.txt", content: "v2" }]),
+        plan(["file_write_file", { path: "S:\\projects\\notes.txt", content: "v2" }]),
+      ]);
+      await agent.run("Create S:\\nexa-sandbox\\draft.txt with v1");
+      await agent.run("Change S:\\nexa-sandbox\\draft.txt to v2");
+      expect(approvals).toHaveLength(0);
+      expect(files.files.get("s:\\nexa-sandbox\\draft.txt")?.content).toBe("v2");
+      await agent.run("Change S:\\projects\\notes.txt to v2");
+      expect(approvals).toHaveLength(1);
     });
 
     it("will not email an address the user did not type", async () => {
