@@ -1,4 +1,5 @@
 import { exec } from "child_process";
+import { getConfig } from "../config.js";
 import { promisify } from "util";
 import path from "path";
 import fs from "fs/promises";
@@ -94,10 +95,7 @@ export class TerminalTool implements Tool {
 
 
   constructor(
-    allowedRoots: string[] = [
-      process.cwd(),
-      "S:\\",
-    ]
+    allowedRoots: string[] = getConfig().files.allowedRoots
   ) {
     this.allowedRoots =
       allowedRoots.map(

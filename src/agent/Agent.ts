@@ -1,4 +1,5 @@
 import ollama, { type Message } from "ollama";
+import { getConfig } from "../config.js";
 
 import nodePath from "node:path";
 
@@ -98,7 +99,7 @@ export class Agent {
 
   // These roots are authorized for file discovery, but results still must be
   // grounded by a real tool response before later operations use their paths.
-  private readonly fileDiscoveryRoots = ["S:\\"];
+  private readonly fileDiscoveryRoots = getConfig().files.discoveryRoots;
 
   private readonly aiPlanner = new Planner();
 
@@ -231,25 +232,14 @@ export class Agent {
 
     */
 
+    const { allowedRoots, recoveryDir } = getConfig().files;
+
     const fileTool =
-
-      new FileTool([
-
-        process.cwd(),
-
-        ...this.fileDiscoveryRoots,
-
-      ]);
+      new FileTool(allowedRoots, recoveryDir);
 
     const terminalTool =
 
-      new TerminalTool([
-
-        process.cwd(),
-
-        ...this.fileDiscoveryRoots,
-
-      ]);
+      new TerminalTool(allowedRoots);
 
     const memoryTool =
 
@@ -2136,10 +2126,7 @@ private async classifyPlannerClarificationReply(
   reply: string
 ): Promise<"confirm" | "cancel" | "change" | "unclear"> {
   const model =
-    process.env.OLLAMA_CONFIRMATION_MODEL?.trim() ||
-    process.env.OLLAMA_PLANNER_MODEL?.trim() ||
-    process.env.OLLAMA_AGENT_MODEL?.trim() ||
-    "qwen3:8b";
+    getConfig().ollama.models.confirmation;
   const result = await ollama.chat({
     model,
     messages: [
@@ -2183,10 +2170,7 @@ private async classifyGmailPresentation(
   availableCount: number
 ): Promise<{ summarizeBodies: boolean; count: number }> {
   const model =
-    process.env.OLLAMA_SUMMARY_MODEL?.trim() ||
-    process.env.OLLAMA_PLANNER_MODEL?.trim() ||
-    process.env.OLLAMA_AGENT_MODEL?.trim() ||
-    "qwen3:8b";
+    getConfig().ollama.models.summary;
 
   const response = await ollama.chat({
     model,
@@ -2328,10 +2312,7 @@ private async maybeSummarizeGmailList(
   }
 
   const model =
-    process.env.OLLAMA_SUMMARY_MODEL?.trim() ||
-    process.env.OLLAMA_PLANNER_MODEL?.trim() ||
-    process.env.OLLAMA_AGENT_MODEL?.trim() ||
-    "qwen3:8b";
+    getConfig().ollama.models.summary;
 
   console.log(`[NEXA Gmail Summary] Summarizing ${emails.length} verified full email bodies.`);
   try {

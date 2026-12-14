@@ -1,0 +1,28 @@
+{
+  "//": "Copy this file to nexa.config.json and edit it. Relative paths are resolved from the folder this file is in.",
+  "ollama": {
+    "host": "http://127.0.0.1:11434",
+    "timeoutMs": 180000,
+    "models": {
+      "agent": "qwen3:8b",
+      "planner": "qwen3:8b",
+      "chat": "my-assistant",
+      "summary": "qwen3:8b",
+      "interpreter": "my-assistant",
+      "confirmation": "qwen3:8b"
+    }
+  },
+  "files": {
+    "allowedRoots": ["S:\\"],
+    "discoveryRoots": ["S:\\"],
+    "sandboxDir": "nexa-sandbox",
+    "recoveryDir": ".nexa-recovery"
+  },
+  "gmail": {
+    "credentialsPath": "config/google-credentials.json",
+    "tokenPath": "data/gmail-token.json"
+  },
+  "memory": {
+    "databasePath": "data/agent-memory.db"
+  }
+}

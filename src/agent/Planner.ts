@@ -1,5 +1,6 @@
 
 import type { Message, Tool } from "ollama";
+import { getConfig } from "../config.js";
 
 import { OllamaProvider } from "../llm/OllamaProvider.js";
 import {
@@ -47,10 +48,7 @@ const NATIVE_ATTEMPTS = 2;
 const CLARIFY_TOOL = "nexa_planner_clarify";
 const REPLY_TOOL = "nexa_planner_reply";
 
-const DEFAULT_MODEL =
-  process.env.OLLAMA_PLANNER_MODEL?.trim() ||
-  process.env.OLLAMA_AGENT_MODEL?.trim() ||
-  "qwen3:8b";
+
 
 const controlTools: LLMToolDefinition[] = [
   {
@@ -519,7 +517,7 @@ export class Planner {
    * - Mock model responses
    */
   constructor(
-    private readonly model: string = DEFAULT_MODEL,
+    private readonly model: string = getConfig().ollama.models.planner,
     private readonly provider: LLMProvider =
       new OllamaProvider()
   ) {}

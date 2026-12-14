@@ -2,6 +2,7 @@
 
 
 import ollama from "ollama";
+import { getConfig } from "../config.js";
 
 import type {
   TaskRunResult,
@@ -43,10 +44,7 @@ type AIInterpretation = {
   evidence: string;
 };
 
-const DEFAULT_MODEL =
-  process.env.OLLAMA_INTERPRETER_MODEL?.trim() ||
-  process.env.OLLAMA_CHAT_MODEL?.trim() ||
-  "my-assistant";
+
 
 const MAX_EVIDENCE_CHARS = 12000;
 const MAX_ANSWER_CHARS = 4000;
@@ -346,7 +344,7 @@ function parseAIAnswer(
 export class ResultInterpreter {
   constructor(
     private readonly model: string =
-      DEFAULT_MODEL
+      getConfig().ollama.models.interpreter
   ) {}
 
   async interpret(

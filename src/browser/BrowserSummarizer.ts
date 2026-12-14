@@ -1,5 +1,6 @@
 
 import ollama from "ollama";
+import { getConfig } from "../config.js";
 
 export type BrowserPageContent = {
   title: string;
@@ -20,8 +21,7 @@ export async function summarizeBrowserPage(
   const started = performance.now();
 
   const model =
-    process.env.OLLAMA_SUMMARY_MODEL?.trim() ||
-    "my-assistant";
+    getConfig().ollama.models.summary;
 
   if (!page.text?.trim()) {
     throw new Error(

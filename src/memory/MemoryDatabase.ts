@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { getConfig } from "../config.js";
 
 export type MemoryType =
   | "user"
@@ -18,32 +19,11 @@ export interface MemoryRecord {
 export class MemoryDatabase {
   private db: DatabaseSync;
 
-  constructor() {
-    /*
-    ==========================================
-    DATABASE FOLDER
-    ==========================================
-    */
-
-    const dataFolder = path.resolve(
-      process.cwd(),
-      "data"
-    );
-
-    mkdirSync(dataFolder, {
+  constructor(databasePath: string = getConfig().memory.databasePath) {
+    // The database folder is created on first run.
+    mkdirSync(path.dirname(databasePath), {
       recursive: true,
     });
-
-    /*
-    ==========================================
-    DATABASE FILE
-    ==========================================
-    */
-
-    const databasePath = path.join(
-      dataFolder,
-      "agent-memory.db"
-    );
 
     /*
     ==========================================

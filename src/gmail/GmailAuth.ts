@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { getConfig } from "../config.js";
 
 import {
   authenticate,
@@ -17,19 +18,11 @@ PATHS
 */
 
 const CREDENTIALS_PATH =
-  path.join(
-    process.cwd(),
-    "config",
-    "google-credentials.json"
-  );
+  getConfig().gmail.credentialsPath;
 
 
 const TOKEN_PATH =
-  path.join(
-    process.cwd(),
-    "data",
-    "gmail-token.json"
-  );
+  getConfig().gmail.tokenPath;
 
 
 /*

@@ -1,4 +1,5 @@
 import { Ollama, type Message, type Tool } from "ollama";
+import { getConfig } from "../config.js";
 
 import {
   LLMProviderError,
@@ -173,15 +174,15 @@ export class OllamaProvider implements LLMProvider {
   private readonly transportFetch: typeof fetch;
 
   constructor(config: OllamaProviderConfig = {}) {
-    this.host = config.host?.trim() || process.env.OLLAMA_HOST?.trim() || "http://127.0.0.1:11434";
-    this.timeoutMs = configuredTimeout(config.timeoutMs);
+    const settings = getConfig().ollama;
+    this.host = config.host?.trim() || settings.host;
+    this.timeoutMs = configuredTimeout(config.timeoutMs ?? settings.timeoutMs);
     this.transportFetch = config.fetch ?? fetch;
-    const agentModel = process.env.OLLAMA_AGENT_MODEL?.trim() || "qwen3:8b";
     this.models = {
-      chat: process.env.OLLAMA_CHAT_MODEL?.trim() || "my-assistant",
-      agent: agentModel,
-      planner: process.env.OLLAMA_PLANNER_MODEL?.trim() || agentModel,
-      summary: process.env.OLLAMA_SUMMARY_MODEL?.trim() || agentModel,
+      chat: settings.models.chat,
+      agent: settings.models.agent,
+      planner: settings.models.planner,
+      summary: settings.models.summary,
       ...config.models,
     };
   }

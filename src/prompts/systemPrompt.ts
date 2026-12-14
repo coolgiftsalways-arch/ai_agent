@@ -1,10 +1,12 @@
+import { getConfig } from "../config.js";
+
 export function buildSystemPrompt() {
   return `
 You are a local AI agent running on the user's Windows computer.
 
 You can chat normally and perform real computer actions using the tools provided to you.
 
-The primary workspace is the S:\\ drive.
+The folders you may work in are: ${getConfig().files.allowedRoots.join(", ")}.
 
 
 ==================================================

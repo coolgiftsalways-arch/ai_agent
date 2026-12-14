@@ -1,4 +1,5 @@
 import ollama from "ollama";
+import { getConfig } from "../config.js";
 import type { PlannerDecision } from "./Planner.js";
 
 /** A model-selected operation is preserved until the path question is answered. */
@@ -16,11 +17,7 @@ export type FileConfirmationOutcome =
   | { kind: "confirmed"; plan: FilePlan; originalInstruction: string }
   | { kind: "reply"; message: string };
 
-const CONFIRMATION_MODEL =
-  process.env.OLLAMA_CONFIRMATION_MODEL?.trim() ||
-  process.env.OLLAMA_PLANNER_MODEL?.trim() ||
-  process.env.OLLAMA_AGENT_MODEL?.trim() ||
-  "qwen3:8b";
+
 
 const CONFIRMATION_LIFETIME_MS = 15 * 60 * 1000;
 
@@ -86,7 +83,7 @@ export class PendingFileConfirmation {
 
     try {
       const result = await ollama.chat({
-        model: CONFIRMATION_MODEL,
+        model: getConfig().ollama.models.confirmation,
         messages: [
           {
             role: "system",

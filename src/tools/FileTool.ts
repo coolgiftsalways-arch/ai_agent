@@ -22,10 +22,10 @@ export class FileTool implements Tool {
   private readonly allowedRoots: string[];
   private readonly recoveryDirectory: string;
 
-  constructor(allowedRoots: string[] = [process.cwd()]) {
+  constructor(allowedRoots: string[] = [process.cwd()], recoveryDirectory?: string) {
     if (!allowedRoots.length) throw new Error("At least one allowed filesystem root is required.");
     this.allowedRoots = allowedRoots.map((root) => path.resolve(root));
-    this.recoveryDirectory = path.join(this.allowedRoots[0], ".nexa-recovery");
+    this.recoveryDirectory = path.resolve(recoveryDirectory ?? path.join(this.allowedRoots[0], ".nexa-recovery"));
   }
 
   private normalized(value: string): string {
