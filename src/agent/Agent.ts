@@ -140,7 +140,12 @@ export class Agent {
       if (fresh.length === 0) return this.present(instruction, goal, completed, true);
 
       const review = this.review(plan.steps, instruction);
-      if (review.kind === "reject") return this.withResults(instruction, goal, completed, review.message);
+      if (review.kind === "reject") {
+        // A refusal usually asks for something (an address, a recovery ID):
+        // treat the next message as the answer to it.
+        this.clarification = { instruction, question: review.message, askedAt: Date.now() };
+        return this.withResults(instruction, goal, completed, review.message);
+      }
       if (review.kind === "confirm") {
         const question = this.confirmation.set(toDecision(plan), instruction, review.question);
         return this.withResults(instruction, goal, completed, question);
