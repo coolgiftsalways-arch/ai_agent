@@ -43,7 +43,8 @@ export class GmailHandler implements ToolHandler {
   readonly capability = "list, search and read the user's Gmail, and send email after the user approves it";
   readonly definitions = gmailToolDefinitions;
   readonly readOnlyTools = new Set(["gmail_recent", "gmail_search", "gmail_read"]);
-  readonly interpretTools = new Set(["gmail_read"]);
+  // The model answers the request (summary, "anything from Priya?"); the list is the fallback.
+  readonly interpretTools = new Set(["gmail_recent", "gmail_search", "gmail_read"]);
   readonly privateResults = true;
   readonly toRequest = actionTable("gmail", ACTIONS);
 
