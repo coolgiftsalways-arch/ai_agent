@@ -116,6 +116,7 @@ export class Agent {
         history: this.history,
         tools: this.registry.definitions,
         taskContext: this.plannerContext(instruction, completed),
+        followUp: completed.length > 0,
       });
 
       if (decision.kind === "response") {
@@ -255,7 +256,8 @@ export class Agent {
       );
       sections.push(
         "Steps already completed for this request (do not repeat them). " +
-          "If they are enough to answer, reply without calling a tool:\n" +
+          "If they are enough to answer, reply with just the word DONE and no tool call. " +
+          "The user is shown the results themselves, so do not repeat them:\n" +
           (summary.length > MAX_COMPLETED_CONTEXT ? `${summary.slice(0, MAX_COMPLETED_CONTEXT)}…` : summary),
       );
     }

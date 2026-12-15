@@ -7,11 +7,12 @@ import type { LLMProvider, LLMRequest, LLMResponse } from "../../src/llm/LLMProv
 class ScriptedModel implements LLMProvider {
   readonly name = "scripted";
   readonly requests: LLMRequest[] = [];
+  finish?: LLMResponse["finishReason"];
   constructor(private readonly replies: Array<Partial<LLMResponse["message"]>>) {}
   async chat(request: LLMRequest): Promise<LLMResponse> {
     this.requests.push(request);
     const reply = this.replies.shift() ?? { content: "" };
-    return { model: "test", message: { role: "assistant", content: "", ...reply } };
+    return { model: "test", finishReason: this.finish, message: { role: "assistant", content: "", ...reply } };
   }
 }
 
@@ -33,6 +34,29 @@ describe("Planner", () => {
     const decision = await new Planner("test", model).plan({ instruction: "hi", tools });
     expect(decision).toEqual({ kind: "response", message: "Hello there!" });
     expect(model.requests).toHaveLength(2);
+  });
+
+  it("after tools ran, accepts a text reply at once, even a cut-off one", async () => {
+    const model = new ScriptedModel([{ content: "DONE" }]);
+    const decision = await new Planner("test", model).plan({ instruction: "list S:\\docs", tools, followUp: true });
+    expect(decision).toEqual({ kind: "response", message: "DONE" });
+    expect(model.requests).toHaveLength(1);
+
+    const truncated = new ScriptedModel([{ content: "The folder contains" }]);
+    truncated.finish = "length";
+    const cut = await new Planner("test", truncated).plan({ instruction: "list S:\\docs", tools, followUp: true });
+    expect(cut.kind).toBe("response");
+    expect(truncated.requests).toHaveLength(1);
+  });
+
+  it("after tools ran, still uses a tool call and still refuses a written one", async () => {
+    const next = new ScriptedModel([call("file_read_file", { path: "S:\\a.txt" })]);
+    expect((await new Planner("test", next).plan({ instruction: "find and read a.txt", tools, followUp: true })).kind).toBe("plan");
+
+    const written = '<tool_call>{"name":"file_delete_file","arguments":{"path":"S:\\\\a.txt"}}</tool_call>';
+    const sneaky = new ScriptedModel([{ content: written }, { content: written }, { content: '{"kind":"response","message":"ok"}' }]);
+    await new Planner("test", sneaky).plan({ instruction: "delete a.txt", tools, followUp: true });
+    expect(sneaky.requests).toHaveLength(3);
   });
 
   it("uses a tool call the model makes on the retry", async () => {

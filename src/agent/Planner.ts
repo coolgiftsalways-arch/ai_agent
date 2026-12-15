@@ -38,6 +38,12 @@ export type PlannerInput = {
   history?: Message[];
   tools: Tool[];
   taskContext?: string;
+  /**
+   * True once tools have run for this request. A text reply then only means
+   * "done" (the agent answers from the tool results), so it is accepted on
+   * the first attempt and kept short.
+   */
+  followUp?: boolean;
 };
 
 // Keep these limits aligned with the downstream PlanValidator. Changing the
@@ -664,6 +670,20 @@ export class Planner {
           },
         });
 
+        const calls = response.message.toolCalls ?? [];
+        const text = stripThinking(response.message.content ?? "");
+
+        // In a follow-up round, plain text (even cut off) just means the
+        // model is done. Accepting it avoids a second, slow model call.
+        if (
+          input.followUp &&
+          Array.isArray(calls) &&
+          calls.length === 0 &&
+          !looksLikeWrittenToolCall(text, registered)
+        ) {
+          return { kind: "response", message: text || "DONE" };
+        }
+
         if (response.finishReason === "length") {
           console.warn(
             `[Planner] Native tool attempt ${
@@ -673,8 +693,6 @@ export class Planner {
 
           continue;
         }
-
-        const calls = response.message.toolCalls ?? [];
 
         if (!Array.isArray(calls)) {
           return {
@@ -696,7 +714,6 @@ export class Planner {
         // may claim "done" without acting. If it still answers in text, that
         // text is a conversational reply, unless it is a tool call written
         // out as text instead of made through the API.
-        const text = stripThinking(response.message.content ?? "");
         if (attempt > 0 && text && !looksLikeWrittenToolCall(text, registered)) {
           return { kind: "response", message: text };
         }
