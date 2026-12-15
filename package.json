@@ -13,6 +13,7 @@
     "desktop": "concurrently -k \"npm run ui\" \"npm run electron:start\"",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:core": "vitest run tests/agent/Planner tests/agent/PlanValidator",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.electron.json",
     "smoke": "tsx scripts/smoke-agent.ts",
     "check:gmail": "tsx scripts/check-gmail.ts"

@@ -20,5 +20,11 @@
   },
   "memory": {
     "databasePath": "data/agent-memory.db"
+  },
+  "limits": {
+    "//": "Steps per plan (1-30), extra tries when the model skips the tool call (0-3), plan-and-run rounds per request (1-10).",
+    "maxPlanSteps": 12,
+    "plannerRetries": 1,
+    "maxAgentRounds": 4
   }
 }

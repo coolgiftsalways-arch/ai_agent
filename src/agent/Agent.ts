@@ -43,7 +43,6 @@ export type AgentOptions = {
   sandboxDir?: string;
 };
 
-const DEFAULT_MAX_ROUNDS = 4;
 const CLARIFICATION_LIFETIME_MS = 15 * 60 * 1000;
 const MAX_HISTORY = 24;
 const MAX_COMPLETED_CONTEXT = 6000;
@@ -74,7 +73,7 @@ export class Agent {
     this.planner = options.planner ?? new Planner();
     this.interpreter = options.interpreter ?? new ResultInterpreter();
     this.confirmation = options.confirmation ?? new PendingConfirmation();
-    this.maxRounds = options.maxRounds ?? DEFAULT_MAX_ROUNDS;
+    this.maxRounds = options.maxRounds ?? getConfig().limits.maxAgentRounds;
   }
 
   async run(userInput: string): Promise<string> {

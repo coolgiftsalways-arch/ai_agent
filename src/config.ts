@@ -6,14 +6,30 @@
  * nexa.config.json and edit it; the real file is git-ignored.
  *
  * Lookup order for the file: NEXA_CONFIG env var, then ./nexa.config.json.
- * Environment variables (OLLAMA_HOST, OLLAMA_*_MODEL) override the file so
- * existing scripts keep working.
+ * Environment variables (OLLAMA_HOST, OLLAMA_*_MODEL, NEXA_MAX_PLANNER_STEPS,
+ * NEXA_PLANNER_RETRIES, NEXA_MAX_AGENT_ROUNDS) override the file so existing
+ * scripts keep working.
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 
 const modelName = z.string().trim().min(1);
+
+/** Allowed range and default of each loop limit. */
+const LIMITS = {
+  /** Steps in one plan. Planner and PlanValidator share this limit. */
+  maxPlanSteps: { min: 1, max: 30, fallback: 12, env: "NEXA_MAX_PLANNER_STEPS" },
+  /** Extra planner attempts when the model answers without calling a tool. */
+  plannerRetries: { min: 0, max: 3, fallback: 1, env: "NEXA_PLANNER_RETRIES" },
+  /** Plan → run rounds for one request (each round may run several steps). */
+  maxAgentRounds: { min: 1, max: 10, fallback: 4, env: "NEXA_MAX_AGENT_ROUNDS" },
+} as const;
+
+type LimitName = keyof typeof LIMITS;
+
+const limit = (name: LimitName) =>
+  z.number().int().min(LIMITS[name].min).max(LIMITS[name].max).default(LIMITS[name].fallback);
 
 const configSchema = z
   .object({
@@ -56,6 +72,14 @@ const configSchema = z
         databasePath: z.string().trim().min(1).default("data/agent-memory.db"),
       })
       .default({ databasePath: "data/agent-memory.db" }),
+    limits: z
+      .object({
+        maxPlanSteps: limit("maxPlanSteps"),
+        plannerRetries: limit("plannerRetries"),
+        maxAgentRounds: limit("maxAgentRounds"),
+      })
+      .strict()
+      .default({ maxPlanSteps: 12, plannerRetries: 1, maxAgentRounds: 4 }),
   })
   .strict();
 
@@ -79,6 +103,7 @@ export type NexaConfig = {
   };
   gmail: { credentialsPath: string; tokenPath: string };
   memory: { databasePath: string };
+  limits: Record<LimitName, number>;
 };
 
 const DEFAULT_MODEL = "qwen3:8b";
@@ -86,6 +111,21 @@ const DEFAULT_MODEL = "qwen3:8b";
 function env(name: string): string | undefined {
   const value = process.env[name]?.trim();
   return value ? value : undefined;
+}
+
+/**
+ * A limit from its environment variable, else the config file. An
+ * environment value that is not a whole number in range is ignored, with a
+ * warning, rather than stopping the app.
+ */
+function resolveLimit(name: LimitName, fromFile: number): number {
+  const { env: variable, min, max } = LIMITS[name];
+  const raw = env(variable);
+  if (raw === undefined) return fromFile;
+  const value = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  if (Number.isSafeInteger(value) && value >= min && value <= max) return value;
+  console.warn(`[config] Ignoring ${variable}=${raw}: use a whole number from ${min} to ${max}.`);
+  return fromFile;
 }
 
 function resolveModels(raw: RawConfig["ollama"]["models"]): Record<ModelRole, string> {
@@ -136,6 +176,11 @@ export function buildConfig(input: unknown, baseDir: string): NexaConfig {
     },
     memory: {
       databasePath: abs(raw.memory.databasePath),
+    },
+    limits: {
+      maxPlanSteps: resolveLimit("maxPlanSteps", raw.limits.maxPlanSteps),
+      plannerRetries: resolveLimit("plannerRetries", raw.limits.plannerRetries),
+      maxAgentRounds: resolveLimit("maxAgentRounds", raw.limits.maxAgentRounds),
     },
   };
 }

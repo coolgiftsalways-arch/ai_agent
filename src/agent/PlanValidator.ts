@@ -1,6 +1,8 @@
 import nodePath from "node:path";
 import type { Tool } from "ollama";
 
+import { getConfig } from "../config.js";
+
 import type {
   PlannerDecision,
   PlannedStep,
@@ -41,7 +43,15 @@ export type PlanValidationResult =
   | { valid: true; plan: ValidatedPlan }
   | { valid: false; message: string };
 
-const MAX_PLAN_STEPS = 12;
+/**
+ * The most steps one plan may have. Planner uses the same value, so the two
+ * limits cannot drift apart. Set it with limits.maxPlanSteps in
+ * nexa.config.json or NEXA_MAX_PLANNER_STEPS (1-30, default 12). It only
+ * limits plan size; every step is still validated and authorized.
+ */
+export function getMaxPlanSteps(): number {
+  return getConfig().limits.maxPlanSteps;
+}
 
 /**
  * Structural tool policy — not a list of natural-language phrases.
@@ -235,8 +245,8 @@ export function validatePlan(
   }
   if (!Array.isArray(decision.steps) ||
       decision.steps.length === 0 ||
-      decision.steps.length > MAX_PLAN_STEPS) {
-    return reject(`A plan must contain between 1 and ${MAX_PLAN_STEPS} steps.`);
+      decision.steps.length > getMaxPlanSteps()) {
+    return reject(`A plan must contain between 1 and ${getMaxPlanSteps()} steps.`);
   }
 
   const dependencyError = validateDependencies(decision.steps);

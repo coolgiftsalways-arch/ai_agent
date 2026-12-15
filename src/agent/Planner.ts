@@ -1,6 +1,7 @@
 
 import type { Message, Tool } from "ollama";
 import { getConfig } from "../config.js";
+import { getMaxPlanSteps } from "./PlanValidator.js";
 
 import { OllamaProvider } from "../llm/OllamaProvider.js";
 import {
@@ -48,9 +49,11 @@ export type PlannerInput = {
 
 // Keep these limits aligned with the downstream PlanValidator. Changing the
 // entire agent's loop limits is a separate Milestone 1 migration.
-const MAX_STEPS = 12;
 const MAX_HISTORY = 12;
-const NATIVE_ATTEMPTS = 2;
+/** First attempt plus limits.plannerRetries (NEXA_PLANNER_RETRIES, 0-3, default 1). */
+function nativeAttempts(): number {
+  return 1 + getConfig().limits.plannerRetries;
+}
 const CLARIFY_TOOL = "nexa_planner_clarify";
 const REPLY_TOOL = "nexa_planner_reply";
 
@@ -221,7 +224,7 @@ function buildPlan(
 ): PlannerDecision {
   if (
     proposals.length === 0 ||
-    proposals.length > MAX_STEPS
+    proposals.length > getMaxPlanSteps()
   ) {
     return {
       kind: "error",
@@ -273,7 +276,7 @@ function interpretNativeCalls(
   calls: LLMToolCall[],
   registered: Map<string, Tool>
 ): PlannerDecision {
-  if (calls.length > MAX_STEPS) {
+  if (calls.length > getMaxPlanSteps()) {
     return {
       kind: "error",
       message:
@@ -634,10 +637,12 @@ export class Planner {
       `[Planner] Using AI model: ${this.model} via ${this.provider.name}`
     );
 
+    const attempts = nativeAttempts();
+
     try {
       for (
         let attempt = 0;
-        attempt < NATIVE_ATTEMPTS;
+        attempt < attempts;
         attempt++
       ) {
         const response = await this.provider.chat({
@@ -708,14 +713,16 @@ export class Planner {
         // may claim "done" without acting. If it still answers in text, that
         // text is a conversational reply, unless it is a tool call written
         // out as text instead of made through the API.
-        if (attempt > 0 && text && !looksLikeWrittenToolCall(text, registered)) {
+        // With no retries configured, the first answer is also the last one.
+        const retried = attempt > 0 || attempts === 1;
+        if (retried && text && !looksLikeWrittenToolCall(text, registered)) {
           return { kind: "response", message: text };
         }
 
         console.warn(
           `[Planner] Native tool call absent (attempt ${
             attempt + 1
-          }/${NATIVE_ATTEMPTS}).`
+          }/${attempts}).`
         );
 
         if (process.env.NEXA_DEBUG_PLANNER === "1") {

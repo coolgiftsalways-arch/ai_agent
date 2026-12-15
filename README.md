@@ -75,8 +75,11 @@ Each area is a **handler** in `src/agent/handlers/<area>/` that owns its tool sc
    | `files.recoveryDir` | Where backups go before files are overwritten or deleted. |
    | `ollama.host`, `ollama.models` | Ollama address and the model for each role (`agent` sets them all). |
    | `gmail.credentialsPath`, `gmail.tokenPath` | OAuth client file and where the login token is saved. |
+   | `limits.maxPlanSteps` | Most steps in one plan, 1–30 (default 12). |
+   | `limits.plannerRetries` | Extra tries when the model answers without calling a tool, 0–3 (default 1). |
+   | `limits.maxAgentRounds` | Plan-and-run rounds per request, 1–10 (default 4). |
 
-   `OLLAMA_HOST` and `OLLAMA_*_MODEL` environment variables override the file, and `NEXA_CONFIG` points to a different config file.
+   Environment variables override the file: `OLLAMA_HOST`, `OLLAMA_*_MODEL`, `NEXA_MAX_PLANNER_STEPS`, `NEXA_PLANNER_RETRIES` and `NEXA_MAX_AGENT_ROUNDS`. `NEXA_CONFIG` points to a different config file.
 
 4. **(Optional) Connect Gmail.** In Google Cloud Console, enable the Gmail API, create an OAuth client of type *Desktop app*, download its JSON to `config/google-credentials.json`, then sign in once:
 
