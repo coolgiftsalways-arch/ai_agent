@@ -143,25 +143,29 @@ function mapError(error: unknown, timedOut: boolean): LLMProviderError {
   return new LLMProviderError("PROVIDER_FAILURE", message, "ollama", error);
 }
 
+// Ollama reloads the model whenever num_ctx changes, so every role uses
+// the same context size. Otherwise one request can load the model twice.
+const CONTEXT_WINDOW = 8192;
+
 function defaultsFor(mode: LLMMode): Required<Pick<LLMGenerationOptions,
   "temperature" | "topP" | "repeatPenalty" | "repeatLastN" |
   "contextWindow" | "maxOutputTokens" | "keepAlive" | "think">> {
   switch (mode) {
     case "chat":
       return { temperature: 0.5, topP: 0.9, repeatPenalty: 1.15,
-        repeatLastN: 128, contextWindow: 4096, maxOutputTokens: 1536,
+        repeatLastN: 128, contextWindow: CONTEXT_WINDOW, maxOutputTokens: 1536,
         keepAlive: "30m", think: false };
     case "planner":
       return { temperature: 0, topP: 0.9, repeatPenalty: 1.1,
-        repeatLastN: 128, contextWindow: 8192, maxOutputTokens: 768,
+        repeatLastN: 128, contextWindow: CONTEXT_WINDOW, maxOutputTokens: 768,
         keepAlive: "20m", think: false };
     case "summary":
       return { temperature: 0.2, topP: 0.9, repeatPenalty: 1.1,
-        repeatLastN: 128, contextWindow: 8192, maxOutputTokens: 1536,
+        repeatLastN: 128, contextWindow: CONTEXT_WINDOW, maxOutputTokens: 1536,
         keepAlive: "10m", think: false };
     case "agent":
       return { temperature: 0.1, topP: 0.9, repeatPenalty: 1.1,
-        repeatLastN: 128, contextWindow: 4096, maxOutputTokens: 512,
+        repeatLastN: 128, contextWindow: CONTEXT_WINDOW, maxOutputTokens: 512,
         keepAlive: "10m", think: false };
   }
 }

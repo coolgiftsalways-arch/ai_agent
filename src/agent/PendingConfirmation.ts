@@ -53,7 +53,7 @@ export function modelReplyClassifier(provider: LLMProvider = new OllamaProvider(
         },
         { role: "user", content: JSON.stringify({ pendingQuestion: question, userReply: reply }) },
       ],
-      options: { responseFormat: "json", temperature: 0, maxOutputTokens: 80, contextWindow: 2048, think: false },
+      options: { responseFormat: "json", temperature: 0, maxOutputTokens: 80, think: false },
     });
     const parsed: unknown = JSON.parse(response.message.content || "{}");
     const decision = parsed && typeof parsed === "object" ? (parsed as { decision?: unknown }).decision : undefined;
