@@ -50,13 +50,15 @@ describe("PermissionManager", () => {
     expect(ask).toHaveBeenCalledTimes(5);
   });
 
-  it("follows symlinks: a link in the sandbox to a folder outside still asks", async () => {
+  it("follows links: a junction or symlink in the sandbox to a folder outside still asks", async () => {
     const root = realpathSync(mkdtempSync(path.join(tmpdir(), "nexa-perm-")));
     const sandbox = path.join(root, "sandbox");
     const outside = path.join(root, "outside");
     mkdirSync(sandbox);
     mkdirSync(outside);
-    symlinkSync(outside, path.join(sandbox, "link"), "dir");
+    // A junction needs no admin rights or Developer Mode on Windows;
+    // other platforms ignore the type and create a normal symlink.
+    symlinkSync(outside, path.join(sandbox, "link"), "junction");
     const { pm, ask } = manager(false, sandbox);
     expect(await pm.authorize("file", "deleteFile", { path: path.join(sandbox, "real.txt") })).toBe(true);
     expect(await pm.authorize("file", "deleteFile", { path: path.join(sandbox, "link", "important.txt") })).toBe(false);
