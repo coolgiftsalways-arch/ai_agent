@@ -59,6 +59,21 @@ describe("Planner", () => {
     expect(sneaky.requests).toHaveLength(3);
   });
 
+  it("keeps the system prompt identical across calls so Ollama can reuse it", async () => {
+    const model = new ScriptedModel([{ content: "hi" }, { content: "hello" }, call("file_read_file", { path: "S:\\a.txt" })]);
+    const planner = new Planner("test", model);
+    await planner.plan({ instruction: "hi", tools, taskContext: "Task state: idle" });
+    await planner.plan({ instruction: "read S:\\a.txt", tools, taskContext: "Task state: step 1 done", followUp: true });
+    const systems = model.requests.map((r) => r.messages.filter((m) => m.role === "system").map((m) => m.content));
+    // One system message, the same on the first call, the retry and a later round.
+    expect(systems.every((s) => s.length === 1 && s[0] === systems[0][0])).toBe(true);
+    const lastUser = (i: number) => model.requests[i].messages.at(-1)!;
+    expect(lastUser(1).content).toContain("Reminder:");
+    expect(lastUser(2)).toMatchObject({ role: "user" });
+    expect(lastUser(2).content).toContain("Task state: step 1 done");
+    expect(lastUser(2).content).toContain("read S:\\a.txt");
+  });
+
   it("uses a tool call the model makes on the retry", async () => {
     const model = new ScriptedModel([{ content: "Done! I deleted it." }, call("file_delete_file", { path: "S:\\a.txt" })]);
     const decision = await new Planner("test", model).plan({ instruction: "delete S:\\a.txt", tools });
