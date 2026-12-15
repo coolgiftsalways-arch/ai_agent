@@ -1,3 +1,4 @@
+
 import nodePath from "node:path";
 import type { Tool } from "ollama";
 
@@ -16,14 +17,16 @@ import {
 } from "../tools/AgentToolRouter.js";
 
 /**
- * NEXA — Central AI Plan Validator
+ * NEXA - Central AI Plan Validator
  *
- * Validates structured plans; does NOT execute tools, understand user
- * sentences, grant permissions, or touch the filesystem.
+ * Validates structured plans; does NOT execute tools,
+ * interpret natural language, grant permissions, or
+ * touch the filesystem.
  *
- * File paths are checked syntactically here. FileTool must independently
- * enforce its allowed roots, realpath/junction protections, and filesystem
- * safety. The Agent must separately ground planned paths and content in the
+ * FileTool independently enforces allowed roots,
+ * realpath/junction protection, and filesystem safety.
+ *
+ * Agent separately grounds proposed paths in the
  * user's request or verified tool results.
  */
 
@@ -44,11 +47,45 @@ export type PlanValidationResult =
   | { valid: true; plan: ValidatedPlan }
   | { valid: false; message: string };
 
-const MAX_PLAN_STEPS = 12;
+/**
+ * Configurable maximum number of planned steps.
+ *
+ * Default: 12
+ * Minimum: 1
+ * Maximum: 30
+ *
+ * Exported so Planner.ts can use the SAME limit,
+ * avoiding two independent configurations.
+ *
+ * This changes only plan size. It does not grant
+ * permission to execute additional operations.
+ */
+export function getMaxPlanSteps(): number {
+  const fallback = 12;
+
+  const raw =
+    process.env.NEXA_MAX_PLANNER_STEPS?.trim();
+
+  if (!raw || !/^\d+$/.test(raw)) {
+    return fallback;
+  }
+
+  const value = Number(raw);
+
+  return (
+    Number.isSafeInteger(value) &&
+    value >= 1 &&
+    value <= 30
+  )
+    ? value
+    : fallback;
+}
 
 /**
- * Structural tool policy — not a list of natural-language phrases.
- * A restore uses a recovery ID, not a filesystem path.
+ * Structural file-tool policy.
+ *
+ * File paths are validated syntactically.
+ * Restore operations use recovery IDs instead.
  */
 const FILE_PATH_FIELDS = {
   file_create_folder: ["path"],
@@ -59,14 +96,20 @@ const FILE_PATH_FIELDS = {
   file_list_files: ["path"],
   file_exists: ["path"],
   file_search: ["path"],
+
   file_rename: ["oldPath", "newPath"],
   file_move: ["oldPath", "newPath"],
   file_copy_file: ["oldPath", "newPath"],
   file_copy_folder: ["oldPath", "newPath"],
+
   file_delete_file: ["path"],
   file_delete_folder: ["path"],
+
   file_restore: [],
-} as const satisfies Record<string, readonly string[]>;
+} as const satisfies Record<
+  string,
+  readonly string[]
+>;
 
 type FileToolName = keyof typeof FILE_PATH_FIELDS;
 
@@ -84,137 +127,282 @@ const TWO_PATH_TOOLS = new Set<string>([
   "file_copy_folder",
 ]);
 
-function reject(message: string): PlanValidationResult {
-  return { valid: false, message };
+function reject(
+  message: string
+): PlanValidationResult {
+  return {
+    valid: false,
+    message,
+  };
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+function isRecord(
+  value: unknown
+): value is Record<string, unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value)
+  );
 }
 
-function toolNames(tools: Tool[]): Set<string> {
+function toolNames(
+  tools: Tool[]
+): Set<string> {
   return new Set(
     tools
       .map((tool) => tool.function?.name)
-      .filter((name): name is string =>
-        typeof name === "string" && name.trim().length > 0
+      .filter(
+        (name): name is string =>
+          typeof name === "string" &&
+          name.trim().length > 0
       )
   );
 }
 
-function validateDependencies(steps: PlannedStep[]): string | null {
+/**
+ * Validate step dependencies.
+ *
+ * Each step may depend only on steps that occur
+ * earlier in the same plan.
+ *
+ * Duplicate IDs and circular/forward dependencies
+ * are rejected.
+ */
+function validateDependencies(
+  steps: PlannedStep[]
+): string | null {
   const seen = new Set<string>();
 
   for (const step of steps) {
     if (!step || typeof step !== "object") {
       return "A task step is not a valid object.";
     }
-    if (typeof step.id !== "string" || !step.id.trim()) {
+
+    if (
+      typeof step.id !== "string" ||
+      !step.id.trim()
+    ) {
       return "A task step must have a non-empty ID.";
     }
+
     if (seen.has(step.id)) {
       return `Duplicate step ID: ${step.id}`;
     }
+
     if (!Array.isArray(step.dependsOn)) {
       return `Step ${step.id} has invalid dependencies.`;
     }
 
     const dependencies = new Set<string>();
+
     for (const dependency of step.dependsOn) {
-      if (typeof dependency !== "string" || !dependency.trim()) {
-        return `Step ${step.id} contains an invalid dependency.`;
+      if (
+        typeof dependency !== "string" ||
+        !dependency.trim()
+      ) {
+        return (
+          `Step ${step.id} contains an invalid dependency.`
+        );
       }
+
       if (dependencies.has(dependency)) {
-        return `Step ${step.id} repeats dependency ${dependency}.`;
+        return (
+          `Step ${step.id} repeats dependency ${dependency}.`
+        );
       }
+
       if (!seen.has(dependency)) {
-        return `Step ${step.id} depends on ${dependency}, which is not an earlier step.`;
+        return (
+          `Step ${step.id} depends on ${dependency}, ` +
+          "which is not an earlier step."
+        );
       }
+
       dependencies.add(dependency);
     }
 
     seen.add(step.id);
   }
+
   return null;
 }
 
 /**
- * Accept ordinary absolute, drive-qualified Windows paths (e.g. S:\\MyApp).
- * Reject traversal, UNC/device paths, control characters, and malformed names.
- * This is lexical screening, NOT allowed-root or realpath authorization.
+ * Validate ordinary absolute Windows paths.
+ *
+ * Accept:
+ *   S:\Axee
+ *   S:\Projects\example.txt
+ *
+ * Reject:
+ *   Relative paths
+ *   UNC/device paths
+ *   Parent traversal (..)
+ *   Control characters
+ *   Windows reserved device names
+ *
+ * This performs lexical checks only.
+ * FileTool still enforces actual access control.
  */
-function normalizeWindowsPath(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const raw = value.trim();
-  if (!/^[a-zA-Z]:[\\/]/.test(raw) || !nodePath.win32.isAbsolute(raw)) {
+function normalizeWindowsPath(
+  value: unknown
+): string | null {
+  if (typeof value !== "string") {
     return null;
   }
-  if (/[\x00-\x1f<>"|?*]/.test(raw) || raw.slice(2).includes(":")) {
+
+  const raw = value.trim();
+
+  if (
+    !/^[a-zA-Z]:[\\/]/.test(raw) ||
+    !nodePath.win32.isAbsolute(raw)
+  ) {
+    return null;
+  }
+
+  if (
+    /[\x00-\x1f<>"|?*]/.test(raw) ||
+    raw.slice(2).includes(":")
+  ) {
     return null;
   }
 
   const parts = raw.slice(3).split(/[\\/]/);
-  if (parts.some((part) => part === "..")) return null;
-  if (parts.some((part) => /[. ]$/.test(part) && part !== "" && part !== ".")) {
+
+  if (
+    parts.some(
+      (part) => part === ".."
+    )
+  ) {
     return null;
   }
-  // Windows device names remain special even with an extension.
-  if (parts.some((part) => /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$/i.test(part))) {
+
+  if (
+    parts.some(
+      (part) =>
+        /[. ]$/.test(part) &&
+        part !== "" &&
+        part !== "."
+    )
+  ) {
+    return null;
+  }
+
+  // Windows reserves these names even with extensions.
+  if (
+    parts.some((part) =>
+      /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$/i.test(
+        part
+      )
+    )
+  ) {
     return null;
   }
 
   return nodePath.win32.normalize(raw);
 }
 
-function isDriveRoot(value: string): boolean {
-  return value.toLowerCase() === nodePath.win32.parse(value).root.toLowerCase();
+function isDriveRoot(
+  value: string
+): boolean {
+  return (
+    value.toLowerCase() ===
+    nodePath.win32.parse(value).root.toLowerCase()
+  );
 }
 
-function isWithin(candidate: string, base: string): boolean {
-  const relative = nodePath.win32.relative(base, candidate);
+function isWithin(
+  candidate: string,
+  base: string
+): boolean {
+  const relative =
+    nodePath.win32.relative(base, candidate);
+
   return (
     relative === "" ||
-    (relative !== ".." &&
-      !relative.startsWith(`..${nodePath.win32.sep}`) &&
-      !nodePath.win32.isAbsolute(relative))
+    (
+      relative !== ".." &&
+      !relative.startsWith(
+        `..${nodePath.win32.sep}`
+      ) &&
+      !nodePath.win32.isAbsolute(relative)
+    )
   );
 }
 
 /**
- * Enforce the path shape of every registered native file tool.
- * Zod validates each tool's non-path arguments, including recoveryId.
- * Source/destination existence and collisions are checked by FileTool.
+ * Validate file operation paths.
+ *
+ * The existing Zod tool validator checks parameter
+ * types and tool-specific required arguments.
+ *
+ * FileTool checks actual filesystem state,
+ * allowed roots, source/destination collisions,
+ * and recovery safeguards.
  */
 function validateFileArguments(
   toolName: string,
   args: Record<string, unknown>
 ): string | null {
-  if (!toolName.startsWith("file_")) return null;
+  if (!toolName.startsWith("file_")) {
+    return null;
+  }
 
-  const fields = FILE_PATH_FIELDS[toolName as FileToolName];
+  const fields =
+    FILE_PATH_FIELDS[toolName as FileToolName];
+
   if (!fields) {
-    return `Missing file-path policy for ${toolName}.`;
+    return (
+      `Missing file-path policy for ${toolName}.`
+    );
   }
 
   for (const field of fields) {
-    const normalized = normalizeWindowsPath(args[field]);
+    const normalized =
+      normalizeWindowsPath(args[field]);
+
     if (!normalized) {
-      return `Invalid absolute Windows ${field} for ${toolName}.`;
+      return (
+        `Invalid absolute Windows ${field} ` +
+        `for ${toolName}.`
+      );
     }
-    if (!READ_ONLY_FILE_TOOLS.has(toolName) && isDriveRoot(normalized)) {
-      return `Refusing ${toolName} on a drive root.`;
+
+    if (
+      !READ_ONLY_FILE_TOOLS.has(toolName) &&
+      isDriveRoot(normalized)
+    ) {
+      return (
+        `Refusing ${toolName} on a drive root.`
+      );
     }
+
     args[field] = normalized;
   }
 
   if (TWO_PATH_TOOLS.has(toolName)) {
     const source = args.oldPath as string;
     const destination = args.newPath as string;
-    if (source.toLowerCase() === destination.toLowerCase()) {
-      return `Source and destination are identical for ${toolName}.`;
+
+    if (
+      source.toLowerCase() ===
+      destination.toLowerCase()
+    ) {
+      return (
+        `Source and destination are identical ` +
+        `for ${toolName}.`
+      );
     }
-    if (toolName !== "file_copy_file" && isWithin(destination, source)) {
-      return `Destination cannot be inside its source for ${toolName}.`;
+
+    if (
+      toolName !== "file_copy_file" &&
+      isWithin(destination, source)
+    ) {
+      return (
+        `Destination cannot be inside its source ` +
+        `for ${toolName}.`
+      );
     }
   }
 
@@ -222,59 +410,127 @@ function validateFileArguments(
 }
 
 /**
- * Validate every step before TaskRunner executes anything.
- * Executor / PermissionManager still authorize each individual operation.
+ * Validate a complete AI-generated plan.
+ *
+ * Every step is checked BEFORE TaskRunner runs.
+ *
+ * This validator does not execute operations.
+ * Executor and PermissionManager still authorize
+ * each individual action.
  */
 export function validatePlan(
   decision: PlannerDecision,
   availableTools: Tool[]
 ): PlanValidationResult {
   if (decision.kind !== "plan") {
-    return reject("The AI decision does not contain an executable plan.");
+    return reject(
+      "The AI decision does not contain an executable plan."
+    );
   }
-  if (typeof decision.goal !== "string" || !decision.goal.trim()) {
+
+  if (
+    typeof decision.goal !== "string" ||
+    !decision.goal.trim()
+  ) {
     return reject("The task goal is missing.");
   }
-  if (!Array.isArray(decision.steps) ||
-      decision.steps.length === 0 ||
-      decision.steps.length > MAX_PLAN_STEPS) {
-    return reject(`A plan must contain between 1 and ${MAX_PLAN_STEPS} steps.`);
+
+  const maxPlanSteps = getMaxPlanSteps();
+
+  if (
+    !Array.isArray(decision.steps) ||
+    decision.steps.length === 0 ||
+    decision.steps.length > maxPlanSteps
+  ) {
+    return reject(
+      `A plan must contain between 1 and ${maxPlanSteps} steps.`
+    );
   }
 
-  const dependencyError = validateDependencies(decision.steps);
-  if (dependencyError) return reject(dependencyError);
+  const dependencyError =
+    validateDependencies(decision.steps);
 
-  const permittedToolNames = toolNames(availableTools);
+  if (dependencyError) {
+    return reject(dependencyError);
+  }
+
+  const permittedToolNames =
+    toolNames(availableTools);
+
   const validatedSteps: ValidatedStep[] = [];
 
   for (const step of decision.steps) {
-    if (typeof step.toolName !== "string" ||
-        !permittedToolNames.has(step.toolName)) {
-      return reject(`Unknown or unavailable tool: ${String(step.toolName)}`);
+    if (
+      typeof step.toolName !== "string" ||
+      !permittedToolNames.has(step.toolName)
+    ) {
+      return reject(
+        `Unknown or unavailable tool: ${String(
+          step.toolName
+        )}`
+      );
     }
+
     if (!isRecord(step.arguments)) {
-      return reject(`Invalid arguments for ${step.toolName}.`);
+      return reject(
+        `Invalid arguments for ${step.toolName}.`
+      );
     }
 
-    const validation = validateAgentToolCall(step.toolName, step.arguments);
+    const validation =
+      validateAgentToolCall(
+        step.toolName,
+        step.arguments
+      );
+
     if (!validation.success) {
-      return reject(`Step ${step.id} rejected: ${validation.message}`);
+      return reject(
+        `Step ${step.id} rejected: ` +
+        validation.message
+      );
     }
 
-    // Work on validated arguments only; never mutate the planner's source plan.
-    const args: Record<string, unknown> = { ...validation.args };
-    const fileError = validateFileArguments(step.toolName, args);
-    if (fileError) return reject(`Step ${step.id} rejected: ${fileError}`);
+    // Never mutate the model's original arguments.
+    const args: Record<string, unknown> = {
+      ...validation.args,
+    };
 
-    const request = mapAgentToolCall(step.toolName, args);
-    if (!request ||
-        typeof request.tool !== "string" ||
-        typeof request.action !== "string" ||
-        !isRecord(request.parameters)) {
-      return reject(`No valid executable mapping for ${step.toolName}.`);
+    const fileError =
+      validateFileArguments(
+        step.toolName,
+        args
+      );
+
+    if (fileError) {
+      return reject(
+        `Step ${step.id} rejected: ${fileError}`
+      );
     }
-    if (step.toolName.startsWith("file_") && request.tool !== "file") {
-      return reject(`Invalid file-tool mapping for ${step.toolName}.`);
+
+    const request =
+      mapAgentToolCall(
+        step.toolName,
+        args
+      );
+
+    if (
+      !request ||
+      typeof request.tool !== "string" ||
+      typeof request.action !== "string" ||
+      !isRecord(request.parameters)
+    ) {
+      return reject(
+        `No valid executable mapping for ${step.toolName}.`
+      );
+    }
+
+    if (
+      step.toolName.startsWith("file_") &&
+      request.tool !== "file"
+    ) {
+      return reject(
+        `Invalid file-tool mapping for ${step.toolName}.`
+      );
     }
 
     validatedSteps.push({

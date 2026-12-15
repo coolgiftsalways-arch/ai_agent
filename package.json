@@ -10,7 +10,8 @@
     "ui": "vite --config vite.config.ts",
     "electron:build": "tsc -p tsconfig.electron.json",
     "electron:start": "npm run electron:build && wait-on http://localhost:5173 && electron .",
-    "desktop": "concurrently -k \"npm run ui\" \"npm run electron:start\""
+    "desktop": "concurrently -k \"npm run ui\" \"npm run electron:start\"",
+    "test:core": "node --import tsx --test src/agent/__tests__/Planner.test.ts"
   },
   "keywords": [
     "ai",

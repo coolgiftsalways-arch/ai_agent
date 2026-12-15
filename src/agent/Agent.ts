@@ -3630,9 +3630,21 @@ For current computer state, use real tools.
 
       >();
 
-    const MAX_STEPS =
+    const MAX_STEPS = (() => {
+  const raw = process.env.NEXA_MAX_AGENT_STEPS?.trim();
 
-      30;
+  if (!raw || !/^\d+$/.test(raw)) {
+    return 30;
+  }
+
+  const value = Number(raw);
+
+  return Number.isSafeInteger(value) &&
+    value >= 1 &&
+    value <= 100
+      ? value
+      : 30;
+})();
 
     let unresolvedToolFailure =
 

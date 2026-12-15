@@ -2,6 +2,7 @@
 import type { Message, Tool } from "ollama";
 
 import { OllamaProvider } from "../llm/OllamaProvider.js";
+import { getMaxPlanSteps } from "./PlanValidator.js";
 import {
   LLMProviderError,
   type LLMMessage,
@@ -41,9 +42,31 @@ export type PlannerInput = {
 
 // Keep these limits aligned with the downstream PlanValidator. Changing the
 // entire agent's loop limits is a separate Milestone 1 migration.
-const MAX_STEPS = 12;
+const MAX_STEPS = getMaxPlanSteps();
 const MAX_HISTORY = 12;
-const NATIVE_ATTEMPTS = 2;
+function getNativePlannerAttempts(): number {
+  const raw = process.env.NEXA_PLANNER_RETRIES?.trim();
+
+  // One retry + first attempt = two attempts by default.
+  if (!raw) return 2;
+
+  if (!/^\d+$/.test(raw)) return 2;
+
+  const retries = Number(raw);
+
+  // Allow 0-3 additional retries.
+  if (
+    !Number.isSafeInteger(retries) ||
+    retries < 0 ||
+    retries > 3
+  ) {
+    return 2;
+  }
+
+  return 1 + retries;
+}
+
+const NATIVE_ATTEMPTS = getNativePlannerAttempts();
 const CLARIFY_TOOL = "nexa_planner_clarify";
 const REPLY_TOOL = "nexa_planner_reply";
 
