@@ -7,6 +7,7 @@ NEXA is a desktop assistant that runs entirely on your own computer. You type wh
 - **Browser**: open pages in a real Chromium window, read them and click, type and navigate.
 - **Terminal**: run development commands such as `npm test` or `git status` in your project folders.
 - **Memory**: remember things you ask it to keep.
+- **Screen** (Windows): list the open windows and read the buttons, menus and text inside one, through Windows UI Automation. Read-only: it cannot click or type.
 
 Nothing leaves your machine except the Gmail and web requests you ask for. Every change outside the sandbox folder, every email and every terminal command waits for your approval.
 
@@ -105,7 +106,7 @@ Each area is a **handler** in `src/agent/handlers/<area>/` that owns its tool sc
 
 | Action | Asks? |
 | --- | --- |
-| Reading, listing and searching files; reading email; browsing | No |
+| Reading, listing and searching files; reading email; browsing; reading the screen | No |
 | Creating files and folders | No |
 | Changing, moving, copying or deleting files **inside `sandboxDir`** | No |
 | Changing, moving, copying or deleting files anywhere else | Yes, with the exact paths |
@@ -143,9 +144,10 @@ src/
     PlanValidator.ts      checks every step before anything runs
     TaskRunner.ts         runs steps through Executor, verifies file results
     ResultInterpreter.ts  turns results into an answer, grounded in the data
-    handlers/             files/, gmail/, browser/, terminal/, memory/
+    handlers/             files/, gmail/, browser/, terminal/, memory/, screen/
   security/               argument validators, PermissionManager, TerminalPolicy
-  tools/                  FileTool, GmailTool, BrowserTool, TerminalTool, MemoryTool
+  tools/                  FileTool, GmailTool, BrowserTool, TerminalTool, MemoryTool, ScreenTool
+  screen/                 Windows UI Automation script (read-only)
   electron/, ui/          desktop app (Electron + React)
   config.ts               loads nexa.config.json
 tests/                    vitest suites

@@ -3,6 +3,7 @@ import { BrowserHandler } from "./browser/BrowserHandler.js";
 import { FilesHandler } from "./files/FilesHandler.js";
 import { GmailHandler } from "./gmail/GmailHandler.js";
 import { MemoryHandler } from "./memory/MemoryHandler.js";
+import { ScreenHandler } from "./screen/ScreenHandler.js";
 import { TerminalHandler } from "./terminal/TerminalHandler.js";
 import type { ToolHandler } from "./ToolHandler.js";
 
@@ -17,5 +18,6 @@ export function createDefaultHandlers(memory: MemoryManager): ToolHandler[] {
     new BrowserHandler(),
     new TerminalHandler(),
     new MemoryHandler(memory),
+    new ScreenHandler(),
   ];
 }

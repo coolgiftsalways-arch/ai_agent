@@ -104,6 +104,9 @@ export class PermissionManager {
     "gmail.search": "safe",
     "gmail.read": "safe",
     "gmail.send": "confirm",
+    // Screen: read-only for now. Clicking and typing will need approval.
+    "screen.listWindows": "safe",
+    "screen.readWindow": "safe",
     "whatsapp.read": "safe",
     "whatsapp.send": "confirm",
   };
