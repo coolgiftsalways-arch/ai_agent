@@ -25,7 +25,8 @@ def setup(apps=("notepad",), **window_options):
     log: list = []
     window = notepad(log, **window_options)
     backend = FakeBackend([window, chrome("Gmail - Google Chrome"), chrome("मराठी - Google Chrome"),
-                           FakeNode("Program Manager", app="explorer"), FakeNode("", app="x")])
+                           FakeNode("Program Manager", app="explorer"), FakeNode("Taskbar", app="explorer"),
+                           FakeNode("", app="x")])
     stop = StopSwitch()
     actions = Actions(backend, FakeDriver(log), AppAllowlist(apps), stop)
     return actions, backend, window, log, stop
@@ -340,3 +341,36 @@ def test_server_methods_and_failsafe():
     assert handlers["reset_stop"]({}) == {"stopped": False} and not stop.stopped
     with pytest.raises(HelperError):
         handlers["read_window"]({"title": "Notepad", "maxElements": "lots"})
+
+
+# ---------------------------------------------------------------- loading
+def test_a_broken_package_says_what_failed(monkeypatch, capsys):
+    import builtins
+
+    from nexa_helper import server
+    from nexa_helper.errors import HelperError
+
+    real_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "uia_backend" or name.endswith("uia_backend"):
+            raise ImportError("cannot import name 'COMError' from 'comtypes'", name="comtypes")
+        if name == "input_driver" or name.endswith("input_driver"):
+            raise ModuleNotFoundError("No module named 'pyautogui'", name="pyautogui")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    try:
+        server._real_backend()
+    except HelperError as error:
+        assert error.code == "not_installed"
+        assert "failed to load: cannot import name 'COMError'" in str(error)
+    else:
+        raise AssertionError("expected HelperError")
+    assert "retrying" in capsys.readouterr().err
+    try:
+        server._real_driver()
+    except HelperError as error:
+        assert "missing (pyautogui)" in str(error)
+    else:
+        raise AssertionError("expected HelperError")

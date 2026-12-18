@@ -16,7 +16,8 @@ MAX_DEPTH = 15
 MAX_ELEMENTS = 400
 VALUE_TYPES = {"Edit", "ComboBox"}
 CONTAINER_TYPES = {"Pane", "Group", "Custom"}
-IGNORED_WINDOWS = {"Program Manager"}
+# The desktop and the taskbar: never targets for reading or clicking.
+IGNORED_WINDOWS = {"Program Manager", "Taskbar"}
 
 
 class Node(Protocol):

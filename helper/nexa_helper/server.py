@@ -12,6 +12,7 @@ import importlib.util
 import json
 import os
 import sys
+import traceback
 from typing import Any, Callable, Dict, List, Optional
 
 from . import PROTOCOL_VERSION
@@ -127,11 +128,31 @@ def build_handlers(
 _INSTALL_HINT = r"Install it with: helper\.venv\Scripts\pip install -r helper\requirements.txt"
 
 
+def _import_failed(part: str, error: ImportError) -> HelperError:
+    """Say what really failed: a missing package, or one that is installed but broken."""
+    traceback.print_exc(file=sys.stderr)
+    if isinstance(error, ModuleNotFoundError):
+        return HelperError(f"A {part} package is missing ({error.name}). {_INSTALL_HINT}", "not_installed")
+    return HelperError(f"A {part} package failed to load: {error}", "not_installed")
+
+
+def _forget_modules(*prefixes: str) -> None:
+    for name in [n for n in sys.modules if n.startswith(prefixes)]:
+        del sys.modules[name]
+
+
 def _real_backend():
     try:
         from .uia_backend import UiaBackend
-    except ImportError as error:
-        raise HelperError(f"A screen package is missing ({error.name}). {_INSTALL_HINT}", "not_installed") from error
+    except ImportError:
+        # The first use builds comtypes' UI Automation wrappers (comtypes.gen),
+        # which can fail halfway once. Forget the half-loaded modules and retry.
+        print("[helper] Loading UI Automation failed once; retrying.", file=sys.stderr, flush=True)
+        _forget_modules("pywinauto", "comtypes", "nexa_helper.uia_backend")
+        try:
+            from .uia_backend import UiaBackend
+        except ImportError as error:
+            raise _import_failed("screen", error) from error
     return UiaBackend()
 
 
@@ -139,7 +160,7 @@ def _real_driver():
     try:
         from .input_driver import RealInput
     except ImportError as error:
-        raise HelperError(f"A mouse/keyboard package is missing ({error.name}). {_INSTALL_HINT}", "not_installed") from error
+        raise _import_failed("mouse/keyboard", error) from error
     return RealInput()
 
 
