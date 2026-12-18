@@ -7,6 +7,7 @@ import {
 
 import {
   playOnYoutube,
+  watchForAds,
   type YoutubePlayResult,
 } from "./youtube.js";
 
@@ -567,14 +568,25 @@ export class BrowserManager {
   }
 
 
-  /** Search YouTube and play the first video. */
+  private stopAdWatch:
+    (() => void) | null = null;
+
+
+  /** Search YouTube, play the first video and skip its ads when YouTube allows. */
   async playYoutube(
     query: string
   ): Promise<YoutubePlayResult> {
-    return await playOnYoutube(
-      await this.ensureBrowser(),
-      query
-    );
+    this.stopAdWatch?.();
+    const page =
+      await this.ensureBrowser();
+    const result =
+      await playOnYoutube(
+        page,
+        query
+      );
+    this.stopAdWatch =
+      watchForAds(page);
+    return result;
   }
 
 
@@ -586,6 +598,10 @@ export class BrowserManager {
 
   async close():
     Promise<void> {
+    this.stopAdWatch?.();
+    this.stopAdWatch =
+      null;
+
     if (
       this.context
     ) {

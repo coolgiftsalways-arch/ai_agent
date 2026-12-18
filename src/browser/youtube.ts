@@ -85,3 +85,62 @@ async function acceptCookies(page: Page): Promise<void> {
     await button.click().catch(() => undefined);
   }
 }
+
+/** YouTube's own "Skip" buttons, old and new designs. */
+const SKIP_BUTTONS = [
+  ".ytp-skip-ad-button",
+  ".ytp-ad-skip-button",
+  ".ytp-ad-skip-button-modern",
+  "button[id^=\"skip-button\"]",
+].join(", ");
+
+/** "No thanks" on YouTube's own promotion popups (YouTube Music, Premium). */
+const DISMISS_BUTTONS = [
+  "ytd-mealbar-promo-renderer button:has-text(\"No thanks\")",
+  "tp-yt-paper-dialog button:has-text(\"No thanks\")",
+  "ytd-popup-container button:has-text(\"No thanks\")",
+].join(", ");
+
+export type AdWatchOptions = { intervalMs?: number; maxMs?: number; origin?: string };
+
+/**
+ * While a YouTube video is open, press "Skip" whenever YouTube offers it
+ * and close its promotion popups. It never blocks ads: unskippable ads
+ * play as usual. Stops when the page closes, leaves the video, after
+ * maxMs (default 3 hours), or when the returned function is called.
+ */
+export function watchForAds(page: Page, options: AdWatchOptions = {}): () => void {
+  const { intervalMs = 1000, maxMs = 3 * 60 * 60 * 1000, origin = YOUTUBE_ORIGIN } = options;
+  const until = Date.now() + maxMs;
+  let stopped = false;
+  let timer: NodeJS.Timeout | undefined;
+
+  const pressIfShown = async (selector: string) => {
+    const button = page.locator(selector).first();
+    if (await button.isVisible().catch(() => false)) {
+      await button.click({ timeout: 2000 }).catch(() => undefined);
+    }
+  };
+
+  const tick = async () => {
+    if (stopped) return;
+    if (page.isClosed() || Date.now() > until || !isWatchUrl(page.url(), origin)) {
+      stopped = true;
+      return;
+    }
+    await pressIfShown(SKIP_BUTTONS);
+    await pressIfShown(DISMISS_BUTTONS);
+    if (!stopped) schedule();
+  };
+  // unref: the watcher never keeps NEXA running after "exit".
+  const schedule = () => {
+    timer = setTimeout(() => void tick(), intervalMs);
+    timer.unref();
+  };
+
+  schedule();
+  return () => {
+    stopped = true;
+    if (timer) clearTimeout(timer);
+  };
+}

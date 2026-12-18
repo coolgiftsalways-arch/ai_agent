@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { BrowserHandler } from "../../src/agent/handlers/browser/BrowserHandler.js";
-import { isWatchUrl, playOnYoutube, youtubeSearchUrl } from "../../src/browser/youtube.js";
+import { isWatchUrl, playOnYoutube, watchForAds, youtubeSearchUrl } from "../../src/browser/youtube.js";
 import { PermissionManager } from "../../src/security/PermissionManager.js";
 
 describe("YouTube helpers", () => {
@@ -105,6 +105,56 @@ describe("playOnYoutube in a real browser", () => {
       const page = await browser.newPage();
       await page.route("**/results**", (route) => route.fulfill({ contentType: "text/html", body: "<body>No results</body>" }));
       await expect(playOnYoutube(page, "zzzz", origin)).rejects.toThrow("no videos");
+    } finally {
+      await browser.close();
+    }
+  }, 60_000);
+});
+
+// An ad whose Skip button appears after a moment, and a YouTube Music popup.
+const AD_PAGE = `<!doctype html><body>
+  <div class="ytp-ad-player-overlay"><button class="ytp-skip-ad-button" style="display:none" onclick="window.skips=(window.skips||0)+1;this.style.display='none'">Skip</button></div>
+  <ytd-mealbar-promo-renderer><button onclick="window.dismissed=true;this.parentElement.remove()">No thanks</button></ytd-mealbar-promo-renderer>
+  <script>setTimeout(() => document.querySelector(".ytp-skip-ad-button").style.display = "block", 300);</script>
+</body>`;
+
+describe("watchForAds in a real browser", () => {
+  it("presses Skip when YouTube shows it, closes the promo, and stops when told", async () => {
+    const { chromium } = await import("playwright");
+    const browser = await chromium.launch().catch(() => null);
+    if (!browser) return console.warn("Skipped: no Chromium installed for Playwright.");
+    try {
+      const page = await browser.newPage();
+      await page.route("**/watch?v=AdAdAdAd1", (route) => route.fulfill({ contentType: "text/html", body: AD_PAGE }));
+      await page.goto(`${origin}/watch?v=AdAdAdAd1`);
+      const stop = watchForAds(page, { intervalMs: 100, origin });
+      await page.waitForFunction(() => (window as unknown as { skips?: number }).skips === 1, null, { timeout: 5000 });
+      expect(await page.evaluate(() => (window as unknown as { dismissed?: boolean }).dismissed)).toBe(true);
+
+      // A second ad later in the video is skipped too.
+      await page.evaluate(() => ((document.querySelector(".ytp-skip-ad-button") as HTMLElement).style.display = "block"));
+      await page.waitForFunction(() => (window as unknown as { skips?: number }).skips === 2, null, { timeout: 5000 });
+
+      stop();
+      await page.evaluate(() => ((document.querySelector(".ytp-skip-ad-button") as HTMLElement).style.display = "block"));
+      await page.waitForTimeout(500);
+      expect(await page.evaluate(() => (window as unknown as { skips?: number }).skips)).toBe(2);
+    } finally {
+      await browser.close();
+    }
+  }, 60_000);
+
+  it("stops by itself when the page leaves the video", async () => {
+    const { chromium } = await import("playwright");
+    const browser = await chromium.launch().catch(() => null);
+    if (!browser) return console.warn("Skipped: no Chromium installed for Playwright.");
+    try {
+      const page = await browser.newPage();
+      await page.route("**/elsewhere", (route) => route.fulfill({ contentType: "text/html", body: AD_PAGE }));
+      await page.goto(`${origin}/elsewhere`);
+      watchForAds(page, { intervalMs: 100, origin });
+      await page.waitForTimeout(800);
+      expect(await page.evaluate(() => (window as unknown as { skips?: number }).skips)).toBeUndefined();
     } finally {
       await browser.close();
     }
