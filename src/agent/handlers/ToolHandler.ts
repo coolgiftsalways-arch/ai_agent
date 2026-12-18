@@ -60,6 +60,8 @@ export interface ToolHandler {
   observe?(result: StepExecutionResult, step: ValidatedStep, context: HandlerContext): void;
   /** Render a result without a model call. Return null to use the generic renderer. */
   format?(result: StepExecutionResult, context: HandlerContext): string | null;
+  /** Called at the start of every user request (e.g. to clear an emergency stop). */
+  beginTurn?(): Promise<void>;
   /** Tools whose results should be answered by the interpreter model (summaries, questions about content). */
   readonly interpretTools?: ReadonlySet<string>;
 }

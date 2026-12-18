@@ -3,6 +3,7 @@
  *   npm run check:screen                 lists open windows
  *   npm run check:screen -- "Notepad"    also reads that window
  */
+import { getPythonHelper } from "../src/helper/PythonHelper.js";
 import { ScreenTool } from "../src/tools/ScreenTool.js";
 
 const tool = new ScreenTool();
@@ -22,3 +23,5 @@ if (title) {
     console.log(`${"  ".repeat(Math.min(e.depth, 8))}${e.type}: ${e.name}${e.value ? ` = "${e.value}"` : ""}`);
   }
 }
+
+getPythonHelper().stop();

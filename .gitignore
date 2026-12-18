@@ -10,6 +10,7 @@ node_modules/
 .venv/
 venv/
 __pycache__/
+.pytest_cache/
 *.py[cod]
 
 # Build output

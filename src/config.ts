@@ -10,6 +10,7 @@
  * NEXA_PLANNER_RETRIES, NEXA_MAX_AGENT_ROUNDS) override the file so existing
  * scripts keep working.
  */
+import { fileURLToPath } from "node:url";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -72,6 +73,33 @@ const configSchema = z
         databasePath: z.string().trim().min(1).default("data/agent-memory.db"),
       })
       .default({ databasePath: "data/agent-memory.db" }),
+    helper: z
+      .object({
+        /** Python that runs the helper. Default: helper/.venv, else "python" on PATH. */
+        python: z.string().trim().min(1).optional(),
+      })
+      .strict()
+      .default({}),
+    screen: z
+      .object({
+        /** Apps the agent may click and type in, by process name ("notepad", "chrome"). Empty: no screen control. */
+        allowedApps: z.array(z.string().trim().min(1).max(100)).max(50).default([]),
+        /** EasyOCR language codes, e.g. ["en"] or ["en", "mr"]. */
+        ocrLanguages: z.array(z.string().trim().min(2).max(10)).min(1).max(5).default(["en"]),
+      })
+      .strict()
+      .default({ allowedApps: [], ocrLanguages: ["en"] }),
+    voice: z
+      .object({
+        /** faster-whisper model: tiny, base, small, medium (bigger = slower, more accurate). */
+        model: z.enum(["tiny", "base", "small", "medium"]).default("base"),
+        /** Language code such as "en" or "hi"; leave out to detect it. */
+        language: z.string().trim().min(2).max(10).optional(),
+        /** How long to record after you type /voice. */
+        seconds: z.number().min(1).max(30).default(6),
+      })
+      .strict()
+      .default({ model: "base", seconds: 6 }),
     limits: z
       .object({
         maxPlanSteps: limit("maxPlanSteps"),
@@ -104,6 +132,9 @@ export type NexaConfig = {
   gmail: { credentialsPath: string; tokenPath: string };
   memory: { databasePath: string };
   limits: Record<LimitName, number>;
+  helper: { python: string; dir: string };
+  screen: { allowedApps: string[]; ocrLanguages: string[] };
+  voice: { model: string; language?: string; seconds: number };
 };
 
 const DEFAULT_MODEL = "qwen3:8b";
@@ -126,6 +157,33 @@ function resolveLimit(name: LimitName, fromFile: number): number {
   if (Number.isSafeInteger(value) && value >= min && value <= max) return value;
   console.warn(`[config] Ignoring ${variable}=${raw}: use a whole number from ${min} to ${max}.`);
   return fromFile;
+}
+
+/** The helper lives in ./helper; prefer its own virtual environment. */
+/** The project's helper/ folder: found from this file's location, so it works wherever the config is. */
+function findHelperDir(baseDir: string): string {
+  let current = path.dirname(fileURLToPath(import.meta.url));
+  for (;;) {
+    if (existsSync(path.join(current, "helper", "nexa_helper"))) return path.join(current, "helper");
+    const parent = path.dirname(current);
+    if (parent === current) return path.resolve(baseDir, "helper");
+    current = parent;
+  }
+}
+
+function resolveHelper(python: string | undefined, baseDir: string): { python: string; dir: string } {
+  const dir = findHelperDir(baseDir);
+  if (python) {
+    const looksLikePath = /[\\/]/.test(python);
+    return { python: looksLikePath ? path.resolve(baseDir, python) : python, dir };
+  }
+  for (const candidate of [
+    path.join(dir, ".venv", "Scripts", "python.exe"),
+    path.join(dir, ".venv", "bin", "python"),
+  ]) {
+    if (existsSync(candidate)) return { python: candidate, dir };
+  }
+  return { python: process.platform === "win32" ? "python" : "python3", dir };
 }
 
 function resolveModels(raw: RawConfig["ollama"]["models"]): Record<ModelRole, string> {
@@ -177,6 +235,12 @@ export function buildConfig(input: unknown, baseDir: string): NexaConfig {
     memory: {
       databasePath: abs(raw.memory.databasePath),
     },
+    helper: resolveHelper(raw.helper.python, baseDir),
+    screen: {
+      allowedApps: raw.screen.allowedApps,
+      ocrLanguages: raw.screen.ocrLanguages,
+    },
+    voice: { model: raw.voice.model, language: raw.voice.language, seconds: raw.voice.seconds },
     limits: {
       maxPlanSteps: resolveLimit("maxPlanSteps", raw.limits.maxPlanSteps),
       plannerRetries: resolveLimit("plannerRetries", raw.limits.plannerRetries),

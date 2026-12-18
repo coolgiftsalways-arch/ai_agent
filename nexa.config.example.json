@@ -26,5 +26,18 @@
     "maxPlanSteps": 12,
     "plannerRetries": 1,
     "maxAgentRounds": 4
+  },
+  "helper": {
+    "//": "Python for the screen/voice helper. Leave out to use helper\\.venv if it exists, else python on PATH."
+  },
+  "screen": {
+    "//": "Apps NEXA may click and type in, by program name (notepad, chrome, code). Empty = screen control off.",
+    "allowedApps": [],
+    "ocrLanguages": ["en"]
+  },
+  "voice": {
+    "//": "Speech model: tiny, base, small or medium (bigger = better and slower). Seconds to listen for /voice.",
+    "model": "base",
+    "seconds": 6
   }
 }

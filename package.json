@@ -17,7 +17,9 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.electron.json",
     "smoke": "tsx scripts/smoke-agent.ts",
     "check:gmail": "tsx scripts/check-gmail.ts",
-    "check:screen": "tsx scripts/check-screen.ts"
+    "check:screen": "tsx scripts/check-screen.ts",
+    "check:helper": "tsx scripts/check-helper.ts",
+    "test:helper": "tsx scripts/test-helper.ts"
   },
   "keywords": [
     "ai",

@@ -1,0 +1,5 @@
+# Core: read windows, click, type, mouse and keyboard, emergency stop key.
+pywinauto==0.6.9
+psutil>=5.9
+pyautogui>=0.9.54
+pynput>=1.7.6

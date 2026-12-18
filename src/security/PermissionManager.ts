@@ -31,6 +31,11 @@ const REQUIRE_CONFIRM = new Set<string>([
   "memory.clearAll",
   "gmail.send",
   "whatsapp.send",
+  "screen.click",
+  "screen.typeText",
+  "screen.pressKeys",
+  "screen.mouseClick",
+  "screen.scroll",
 ]);
 
 /**
@@ -104,9 +109,15 @@ export class PermissionManager {
     "gmail.search": "safe",
     "gmail.read": "safe",
     "gmail.send": "confirm",
-    // Screen: read-only for now. Clicking and typing will need approval.
+    // Screen: reading is safe; every click, keystroke and scroll asks first.
     "screen.listWindows": "safe",
     "screen.readWindow": "safe",
+    "screen.ocrWindow": "safe",
+    "screen.click": "confirm",
+    "screen.typeText": "confirm",
+    "screen.pressKeys": "confirm",
+    "screen.mouseClick": "confirm",
+    "screen.scroll": "confirm",
     "whatsapp.read": "safe",
     "whatsapp.send": "confirm",
   };
@@ -218,6 +229,32 @@ export class PermissionManager {
       }
 
       parts.push("", "Approve this specific file action?");
+      return parts.join("\n");
+    }
+
+    if (permissionKey.startsWith("screen.")) {
+      const parts = ["NEXA SCREEN ACTION — approval required", `Window: ${printable(args.title)}`];
+      const target = () =>
+        typeof args.element === "string"
+          ? `${printable(args.element)}${typeof args.controlType === "string" ? ` (${printable(args.controlType)})` : ""}` +
+            (typeof args.index === "number" && args.index > 1 ? `, match #${args.index}` : "")
+          : null;
+      if (permissionKey === "screen.click") parts.push(`Click: ${target()}`);
+      if (permissionKey === "screen.typeText") {
+        parts.push(`Type into: ${target() ?? "wherever the cursor is"}`, `Text: ${excerpt(args.text)}`);
+      }
+      if (permissionKey === "screen.pressKeys") parts.push(`Press: ${printable(args.keys)}`);
+      if (permissionKey === "screen.mouseClick") {
+        parts.push(
+          `${args.double === true ? "Double-click" : "Click"} (${args.button === "right" ? "right" : "left"} button) ` +
+            `at x=${printable(args.x)}, y=${printable(args.y)} from the window's top-left corner`,
+        );
+      }
+      if (permissionKey === "screen.scroll") {
+        const amount = Number(args.amount);
+        parts.push(`Scroll ${amount > 0 ? "up" : "down"} ${Math.abs(amount)} notches`);
+      }
+      parts.push("", "NEXA will bring this window to the front. Press Esc twice to stop.", "Approve this screen action?");
       return parts.join("\n");
     }
 

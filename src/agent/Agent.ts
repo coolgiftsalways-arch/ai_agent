@@ -79,6 +79,7 @@ export class Agent {
   async run(userInput: string): Promise<string> {
     const input = userInput.trim();
     let instruction = input;
+    await Promise.all(this.registry.handlers.map((handler) => handler.beginTurn?.().catch(() => undefined)));
 
     // 1. A reply to "please confirm these paths" resumes the saved plan.
     if (this.confirmation.hasPending()) {

@@ -7,6 +7,11 @@ import {
   closeConsole,
 } from "./utils/ConsoleIO.js";
 
+import {
+  isVoiceCommand,
+  listenOnce,
+} from "./helper/voiceInput.js";
+
 async function main() {
   console.log(
     "\n🤖 LOCAL AI AGENT"
@@ -22,6 +27,10 @@ async function main() {
 
   console.log(
     "Type a task and press Enter."
+  );
+
+  console.log(
+    'Type "/voice" to speak a task instead.'
   );
 
   console.log(
@@ -42,8 +51,26 @@ async function main() {
           "\nYou: "
         );
 
-      const command =
+      let command =
         userInput.trim();
+
+      if (isVoiceCommand(command)) {
+        try {
+          console.log(
+            "🎤 Getting the microphone ready (the first time loads the speech model)..."
+          );
+          command =
+            await listenOnce();
+          console.log(
+            `You said: ${command}`
+          );
+        } catch (error) {
+          console.error(
+            `\n🎤 ${error instanceof Error ? error.message : String(error)}`
+          );
+          continue;
+        }
+      }
 
       if (!command) {
         continue;

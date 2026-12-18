@@ -1,0 +1,2 @@
+# Optional: read text from screenshots. Large download (PyTorch, ~1-2 GB).
+easyocr>=1.7

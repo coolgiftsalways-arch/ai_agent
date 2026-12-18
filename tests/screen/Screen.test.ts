@@ -35,10 +35,10 @@ function fakeRunner(reply: (request: UiaRequest) => unknown) {
 
 describe("ScreenTool", () => {
   it("works on Windows only", async () => {
-    const tool = new ScreenTool(async () => ({}), "linux");
+    const tool = new ScreenTool(async () => ({}), "linux", null);
     expect(await tool.execute("listWindows", {})).toEqual({
       success: false,
-      message: "Screen reading works on Windows only.",
+      message: "Screen reading and control work on Windows only.",
     });
   });
 
@@ -46,7 +46,7 @@ describe("ScreenTool", () => {
     const { runner } = fakeRunner(() => ({
       windows: [{ title: "Notes - Notepad", app: "notepad" }, { title: "" }, null, "x", { app: "ghost" }],
     }));
-    const result = await new ScreenTool(runner, "win32").execute("listWindows", {});
+    const result = await new ScreenTool(runner, "win32", null).execute("listWindows", {});
     expect(result.success).toBe(true);
     expect(result.data).toEqual({ windows: [{ title: "Notes - Notepad", app: "notepad" }] });
   });
@@ -60,7 +60,7 @@ describe("ScreenTool", () => {
       ],
       truncated: true,
     }));
-    const tool = new ScreenTool(runner, "win32");
+    const tool = new ScreenTool(runner, "win32", null);
     const result = await tool.execute("readWindow", { title: "  notepad ", maxElements: 9999 });
     expect(requests[0]).toEqual({ mode: "read", title: "notepad", maxElements: 400 });
     expect(result.success).toBe(true);
@@ -76,26 +76,31 @@ describe("ScreenTool", () => {
       error: "ambiguous",
       candidates: [{ title: "New tab - Google Chrome", app: "chrome" }, { title: "Gmail - Google Chrome", app: "chrome" }],
     }));
-    const several = await new ScreenTool(ambiguous.runner, "win32").execute("readWindow", { title: "Chrome" });
+    const several = await new ScreenTool(ambiguous.runner, "win32", null).execute("readWindow", { title: "Chrome" });
     expect(several.success).toBe(false);
     expect(several.message).toContain('"New tab - Google Chrome"');
     expect(several.message).toContain("Which one?");
 
     const none = fakeRunner(() => ({ error: "none", candidates: [] }));
-    const missing = await new ScreenTool(none.runner, "win32").execute("readWindow", { title: "Photoshop" });
+    const missing = await new ScreenTool(none.runner, "win32", null).execute("readWindow", { title: "Photoshop" });
     expect(missing).toMatchObject({ success: false, message: 'No open window matches "Photoshop".' });
   });
 
   it("reports runner failures without leaking unexpected error details", async () => {
-    const known = new ScreenTool(async () => { throw new ScreenReadError("Reading the screen took too long."); }, "win32");
+    const known = new ScreenTool(async () => { throw new ScreenReadError("Reading the screen took too long."); }, "win32", null);
     expect((await known.execute("listWindows", {})).message).toBe("Reading the screen took too long.");
-    const unknown = new ScreenTool(async () => { throw new Error("C:\\secret\\path exploded"); }, "win32");
+    const unknown = new ScreenTool(async () => { throw new Error("C:\\secret\\path exploded"); }, "win32", null);
     expect((await unknown.execute("listWindows", {})).message).toBe("Reading the screen failed.");
   });
 
-  it("has no action that changes anything", async () => {
-    const tool = new ScreenTool(async () => ({}), "win32");
-    for (const action of ["click", "type", "focus", "openApp", "constructor", "__proto__"]) {
+  it("without the Python helper, refuses every action and says how to set it up", async () => {
+    const tool = new ScreenTool(async () => ({}), "win32", null);
+    for (const action of ["click", "typeText", "pressKeys", "mouseClick", "scroll", "ocrWindow"]) {
+      const result = await tool.execute(action, { title: "Notepad" });
+      expect(result.success).toBe(false);
+      expect(result.message).toContain("Python helper");
+    }
+    for (const action of ["type", "focus", "openApp", "constructor", "__proto__", "hasOwnProperty"]) {
       expect((await tool.execute(action, {})).success).toBe(false);
     }
   });
@@ -143,7 +148,7 @@ describe("the PowerShell script", () => {
 });
 
 describe("ScreenHandler", () => {
-  const handler = new ScreenHandler(async () => ({}));
+  const handler = new ScreenHandler(async () => ({}), [], null);
 
   it("validates arguments strictly", () => {
     expect(handler.validate("screen_list_windows", {})).toEqual({ success: true, args: {} });
@@ -156,9 +161,12 @@ describe("ScreenHandler", () => {
     expect(handler.validate("constructor", {}).success).toBe(false);
   });
 
-  it("offers read-only tools whose results stay out of memory", () => {
-    expect(handler.definitions.map((d) => d.function.name)).toEqual(["screen_list_windows", "screen_read_window"]);
-    expect([...handler.readOnlyTools]).toEqual(["screen_list_windows", "screen_read_window"]);
+  it("marks only the reading tools as read-only, and keeps results out of memory", () => {
+    expect(handler.definitions.map((d) => d.function.name)).toEqual([
+      "screen_list_windows", "screen_read_window", "screen_ocr_window",
+      "screen_click", "screen_type", "screen_press_keys", "screen_mouse_click", "screen_scroll",
+    ]);
+    expect([...handler.readOnlyTools]).toEqual(["screen_list_windows", "screen_read_window", "screen_ocr_window"]);
     expect(handler.privateResults).toBe(true);
     expect(handler.toRequest("screen_read_window", { title: "a" })).toEqual({
       tool: "screen", action: "readWindow", parameters: { title: "a" },

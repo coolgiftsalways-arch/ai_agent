@@ -7,9 +7,10 @@ NEXA is a desktop assistant that runs entirely on your own computer. You type wh
 - **Browser**: open pages in a real Chromium window, read them and click, type and navigate.
 - **Terminal**: run development commands such as `npm test` or `git status` in your project folders.
 - **Memory**: remember things you ask it to keep.
-- **Screen** (Windows): list the open windows and read the buttons, menus and text inside one, through Windows UI Automation. Read-only: it cannot click or type.
+- **Screen** (Windows): list the open windows and read the buttons, menus and text inside one (Windows UI Automation, or OCR for text in pictures). With the [Python helper](#python-helper-screen-control-ocr-and-voice), it can also click, type, press keys and scroll, but only in apps you allow, and only after you approve each action.
+- **Voice**: type `/voice` and say your task; speech is turned into text on your own computer.
 
-Nothing leaves your machine except the Gmail and web requests you ask for. Every change outside the sandbox folder, every email and every terminal command waits for your approval.
+Nothing leaves your machine except the Gmail and web requests you ask for. Every change outside the sandbox folder, every email, every terminal command and every click or keystroke on your screen waits for your approval.
 
 ![NEXA answering questions about a file, creating a file in the sandbox and renaming a file after approval](docs/screenshot.png)
 
@@ -90,7 +91,9 @@ Each area is a **handler** in `src/agent/handlers/<area>/` that owns its tool sc
 
    NEXA asks for read and send access. The token is saved to `data/gmail-token.json`; both files are git-ignored.
 
-5. **Run it.** The desktop app:
+5. **(Optional) Set up the Python helper** for screen control, OCR and voice: see [below](#python-helper-screen-control-ocr-and-voice).
+
+6. **Run it.** The desktop app:
 
    ```bash
    npm run desktop
@@ -102,11 +105,81 @@ Each area is a **handler** in `src/agent/handlers/<area>/` that owns its tool sc
    npm run dev
    ```
 
+## Python helper: screen control, OCR and voice
+
+A small Python program (`helper/`) that NEXA starts in the background when it first needs it. It talks to NEXA over stdin/stdout only: no network port is opened.
+
+| Part | Library | Install |
+| --- | --- | --- |
+| Read and control windows | pywinauto (Windows UI Automation) | `requirements.txt` |
+| Mouse and keyboard, emergency stop | pyautogui, pynput | `requirements.txt` |
+| Read text from the screen (OCR) | easyocr | `requirements-ocr.txt` (large: installs PyTorch, about 2 GB) |
+| Voice to text | faster-whisper, sounddevice | `requirements-voice.txt` (the model downloads on first use) |
+
+**Setup** (in the project folder, in PowerShell):
+
+1. Install Python 3.10 or newer, for example:
+
+   ```bash
+   winget install Python.Python.3.12
+   ```
+
+2. Create the helper's own Python environment:
+
+   ```bash
+   py -m venv helper\.venv
+   ```
+
+3. Install the parts you want. Screen control:
+
+   ```bash
+   helper\.venv\Scripts\pip install -r helper\requirements.txt
+   ```
+
+   OCR (optional):
+
+   ```bash
+   helper\.venv\Scripts\pip install -r helper\requirements-ocr.txt
+   ```
+
+   Voice (optional):
+
+   ```bash
+   helper\.venv\Scripts\pip install -r helper\requirements-voice.txt
+   ```
+
+4. Choose the apps NEXA may control in `nexa.config.json`, by program name:
+
+   ```json
+   "screen": { "allowedApps": ["notepad"] }
+   ```
+
+   The list is empty by default, which means NEXA can read windows but not click or type anywhere.
+
+5. Check it:
+
+   ```bash
+   npm run check:helper
+   ```
+
+NEXA finds `helper\.venv` by itself. To use another Python, set `"helper": { "python": "C:\\path\\to\\python.exe" }`. Without the helper, reading windows still works through PowerShell.
+
+**Safety rules** (enforced in the Python helper, not only in the prompt):
+
+- Every click, keystroke and scroll asks for your approval and shows the window, the element and the exact text or keys.
+- Only apps in `screen.allowedApps` can be controlled; NEXA brings the window to the front and checks that it really is in front before acting.
+- **Press Esc twice** quickly to stop at once. Moving the mouse into a screen corner also stops it. The stop lasts until your next request.
+- It never types into or reads password boxes, never presses the Windows key, Ctrl+Alt+Delete or Ctrl+Shift+Esc, and types at most 2000 characters at a time.
+- Screen contents are never saved to NEXA's memory.
+
+**Voice:** in the terminal version, type `/voice` (or `/v`), wait for "Listening", and speak. Set `voice.model` (`tiny`, `base`, `small`, `medium`) and `voice.seconds` in `nexa.config.json`. The model runs on the CPU, so your graphics card stays free for Ollama.
+
 ## What asks for approval
 
 | Action | Asks? |
 | --- | --- |
 | Reading, listing and searching files; reading email; browsing; reading the screen | No |
+| Clicking, typing, pressing keys or scrolling in another app | Yes, every time |
 | Creating files and folders | No |
 | Changing, moving, copying or deleting files **inside `sandboxDir`** | No |
 | Changing, moving, copying or deleting files anywhere else | Yes, with the exact paths |
@@ -128,6 +201,12 @@ npm test
 npm run typecheck
 ```
 
+```bash
+npm run test:helper
+```
+
+`test:helper` runs the Python helper's tests (needs `pip install -r helper\requirements-dev.txt`); they use fake windows and never move your mouse.
+
 The tests (vitest) never touch Ollama, Gmail or your disk: they use a scripted planner and an in-memory filesystem. To try the real agent against your local model, still without touching your disk or Gmail:
 
 ```bash
@@ -147,11 +226,15 @@ src/
     handlers/             files/, gmail/, browser/, terminal/, memory/, screen/
   security/               argument validators, PermissionManager, TerminalPolicy
   tools/                  FileTool, GmailTool, BrowserTool, TerminalTool, MemoryTool, ScreenTool
-  screen/                 Windows UI Automation script (read-only)
+  screen/                 Windows UI Automation script (read-only fallback)
+  helper/                 starts and talks to the Python helper; /voice input
   electron/, ui/          desktop app (Electron + React)
   config.ts               loads nexa.config.json
 tests/                    vitest suites
-scripts/                  smoke test and Gmail sign-in check
+scripts/                  smoke test, Gmail sign-in, screen and helper checks
+helper/
+  nexa_helper/            Python helper: screen, actions, safety, OCR, voice
+  tests/                  pytest suites
 ```
 
 ### Adding a new area
