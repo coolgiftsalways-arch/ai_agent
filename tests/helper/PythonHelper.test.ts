@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HelperError, PythonHelper, type HelperOptions } from "../../src/helper/PythonHelper.js";
+import { HelperError, PythonHelper, timeoutFor, type HelperOptions } from "../../src/helper/PythonHelper.js";
 import { isVoiceCommand, listenOnce } from "../../src/helper/voiceInput.js";
 
 /** A fake helper process: `reply` answers each request line. */
@@ -116,6 +116,16 @@ describe("PythonHelper", () => {
     crash = false;
     expect(await helper.call("ping")).toBe("pong");
     expect(spawned).toHaveLength(2);
+  });
+});
+
+describe("timeouts", () => {
+  it("gives long typing and listening enough time, everything else 30 s", () => {
+    expect(timeoutFor("click")).toBe(30_000);
+    expect(timeoutFor("type_text", { text: "x".repeat(2000) })).toBe(230_000);
+    expect(timeoutFor("listen", { seconds: 6 })).toBe(120_000);
+    expect(timeoutFor("listen", { seconds: 90 })).toBe(150_000);
+    expect(timeoutFor("ocr_window")).toBe(180_000);
   });
 });
 

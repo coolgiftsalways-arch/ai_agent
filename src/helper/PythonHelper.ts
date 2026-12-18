@@ -48,6 +48,16 @@ const TIMEOUTS: Partial<Record<HelperMethod, number>> = {
 const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_LINE = 5_000_000;
 
+/** How long to wait for a call. Typing takes about 40 ms a character (see input_driver.py). */
+export function timeoutFor(method: HelperMethod, params: Record<string, unknown> = {}): number {
+  if (method === "listen") return Math.max(TIMEOUTS.listen ?? DEFAULT_TIMEOUT_MS, Number(params.seconds ?? 0) * 1000 + 60_000);
+  if (method === "type_text") {
+    const length = typeof params.text === "string" ? params.text.length : 0;
+    return DEFAULT_TIMEOUT_MS + length * 100;
+  }
+  return TIMEOUTS[method] ?? DEFAULT_TIMEOUT_MS;
+}
+
 type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout };
 
 export class PythonHelper {
@@ -80,9 +90,7 @@ export class PythonHelper {
     const child = this.child;
     if (!child) throw new HelperError("The Python helper is not running.");
     const id = this.nextId++;
-    const timeoutMs = method === "listen"
-      ? Math.max(TIMEOUTS.listen ?? DEFAULT_TIMEOUT_MS, Number(params.seconds ?? 0) * 1000 + 60_000)
-      : TIMEOUTS[method] ?? DEFAULT_TIMEOUT_MS;
+    const timeoutMs = timeoutFor(method, params);
 
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {

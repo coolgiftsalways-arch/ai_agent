@@ -17,9 +17,14 @@ pyautogui.FAILSAFE = True
 pyautogui.PAUSE = 0.05
 
 
+# Seconds between typed characters. Faster than this, Windows 11 Notepad and
+# other modern apps sometimes drop a key ("hello rom NEXA").
+TYPE_PAUSE = 0.04
+
+
 class RealInput:
     def type_text(self, text: str) -> None:
-        keyboard.send_keys(escape_send_keys(text), pause=0.01, with_spaces=True, with_tabs=True, with_newlines=True)
+        keyboard.send_keys(escape_send_keys(text), pause=TYPE_PAUSE, with_spaces=True, with_tabs=True, with_newlines=True)
 
     def hotkey(self, keys: Sequence[str]) -> None:
         pyautogui.hotkey(*keys)
