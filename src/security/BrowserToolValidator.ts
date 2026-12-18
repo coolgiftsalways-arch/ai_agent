@@ -79,6 +79,18 @@ const browserSchemas = {
     }),
 
 
+  browser_play_youtube:
+    z.object({
+      query:
+        z
+          .string()
+          .trim()
+          .min(1, "Say what to play.")
+          .max(200, "The search is too long.")
+          .refine((value) => !/[\r\n]/.test(value), { message: "The search cannot contain line breaks." }),
+    }).strict(),
+
+
   browser_read_page:
     emptySchema,
 

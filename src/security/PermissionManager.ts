@@ -118,6 +118,8 @@ export class PermissionManager {
     "screen.pressKeys": "confirm",
     "screen.mouseClick": "confirm",
     "screen.scroll": "confirm",
+    // Playing a YouTube search result only opens youtube.com, never another site.
+    "browser.playYoutube": "safe",
     "whatsapp.read": "safe",
     "whatsapp.send": "confirm",
   };
@@ -256,6 +258,10 @@ export class PermissionManager {
       }
       parts.push("", "NEXA will bring this window to the front. Press Esc twice to stop.", "Approve this screen action?");
       return parts.join("\n");
+    }
+
+    if (permissionKey === "browser.open") {
+      return ["Open this page in the browser?", "", printable(args.url)].join("\n");
     }
 
     // For terminal and other actions, show the complete request for review.

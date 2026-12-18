@@ -83,6 +83,32 @@ implements Tool {
         ======================================
         */
 
+        case "playYoutube": {
+          const result =
+            await this.manager
+              .playYoutube(
+                String(
+                  parameters.query ??
+                  ""
+                )
+              );
+
+
+          return {
+            success:
+              true,
+
+            message:
+              result.playing
+                ? `Playing "${result.title}" on YouTube.`
+                : `Opened "${result.title}" on YouTube. The browser did not start it: press play in the YouTube window.`,
+
+            data:
+              result,
+          };
+        }
+
+
         case "readPage": {
           const result =
             await this.manager

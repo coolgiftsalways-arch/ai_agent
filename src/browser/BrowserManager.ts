@@ -5,6 +5,11 @@ import {
   type Page,
 } from "playwright";
 
+import {
+  playOnYoutube,
+  type YoutubePlayResult,
+} from "./youtube.js";
+
 
 export type BrowserPageInfo = {
   title: string;
@@ -49,6 +54,11 @@ export class BrowserManager {
         await chromium.launch({
           headless:
             false,
+
+          // Lets "play this song" start the video without a click.
+          args: [
+            "--autoplay-policy=no-user-gesture-required",
+          ],
         });
     }
 
@@ -554,6 +564,17 @@ export class BrowserManager {
       url:
         page.url(),
     };
+  }
+
+
+  /** Search YouTube and play the first video. */
+  async playYoutube(
+    query: string
+  ): Promise<YoutubePlayResult> {
+    return await playOnYoutube(
+      await this.ensureBrowser(),
+      query
+    );
   }
 
 

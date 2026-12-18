@@ -24,6 +24,27 @@ export const browserToolDefinitions: Tool[] = [
   {
     type: "function",
     function: {
+      name: "browser_play_youtube",
+      description:
+        "Play a song, music or video on YouTube in one step: searches YouTube, opens the first video and starts it. " +
+        "Use this whenever the user asks to play or listen to something.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: {
+            type: "string",
+            description: "What to search for, e.g. \"Arijit Singh songs\" or \"lofi study music\"."
+          }
+        },
+        required: [
+          "query"
+        ]
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
       name: "browser_read_page",
       description: "Read visible text from the currently open browser page.",
       parameters: {

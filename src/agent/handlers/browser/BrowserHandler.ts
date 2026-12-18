@@ -7,6 +7,7 @@ import { browserToolDefinitions } from "./browserToolDefinitions.js";
 
 const ACTIONS: Record<string, string> = {
   browser_open: "open",
+  browser_play_youtube: "playYoutube",
   browser_read_page: "readPage",
   browser_get_info: "getInfo",
   browser_click: "click",
@@ -22,7 +23,7 @@ const MAX_PAGE_TEXT = 4000;
 
 export class BrowserHandler implements ToolHandler {
   readonly name = "browser";
-  readonly capability = "open web pages in a real browser, read them, click, type and navigate";
+  readonly capability = "open web pages in a real browser, read them, click, type and navigate, and play songs or videos on YouTube";
   readonly definitions = browserToolDefinitions;
   /** Navigation and reading; clicking or typing can submit forms, so those end the turn. */
   readonly readOnlyTools = new Set([
@@ -47,6 +48,7 @@ export class BrowserHandler implements ToolHandler {
   plannerNotes(): string[] {
     return [
       "To summarize or answer questions about a web page, open it with browser_open and then read it with browser_read_page.",
+      "To play a song, music or a video, call browser_play_youtube once with what to search for. Do not open YouTube with browser_open first.",
     ];
   }
 
@@ -58,6 +60,10 @@ export class BrowserHandler implements ToolHandler {
       if (!text) return "The browser returned no readable text. The page may still be loading.";
       const shown = text.length > MAX_PAGE_TEXT ? `${text.slice(0, MAX_PAGE_TEXT)}\n…(truncated)` : text;
       return `Page: ${page.title ?? ""}\nURL: ${page.url ?? ""}\n\n${shown}`;
+    }
+    if (result.toolName === "browser_play_youtube") {
+      const video = result.data as { url?: string } | undefined;
+      return `${result.message}${video?.url ? `\n${video.url}` : ""}`;
     }
     if (result.toolName === "browser_open" || result.toolName === "browser_get_info") {
       const label = result.toolName === "browser_open" ? "Opened" : "Current page";

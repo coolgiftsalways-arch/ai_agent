@@ -4,7 +4,7 @@ NEXA is a desktop assistant that runs entirely on your own computer. You type wh
 
 - **Files**: create, read, write, edit, search, copy, move, rename and delete files and folders, with backups you can restore.
 - **Gmail**: list, search and read your email, summarize it, and send mail after you approve it.
-- **Browser**: open pages in a real Chromium window, read them and click, type and navigate.
+- **Browser**: open pages in a real Chromium window, read them and click, type and navigate. Ask it to *play* a song or video and it searches YouTube and plays the first result in one step.
 - **Terminal**: run development commands such as `npm test` or `git status` in your project folders.
 - **Memory**: remember things you ask it to keep.
 - **Screen** (Windows): list the open windows and read the buttons, menus and text inside one (Windows UI Automation, or OCR for text in pictures). With the [Python helper](#python-helper-screen-control-ocr-and-voice), it can also click, type, press keys and scroll, but only in apps you allow, and only after you approve each action.
@@ -178,7 +178,8 @@ NEXA finds `helper\.venv` by itself. To use another Python, set `"helper": { "py
 
 | Action | Asks? |
 | --- | --- |
-| Reading, listing and searching files; reading email; browsing; reading the screen | No |
+| Reading, listing and searching files; reading email; reading the screen; playing a YouTube video | No |
+| Opening a web page | Yes, with the address |
 | Clicking, typing, pressing keys or scrolling in another app | Yes, every time |
 | Creating files and folders | No |
 | Changing, moving, copying or deleting files **inside `sandboxDir`** | No |
